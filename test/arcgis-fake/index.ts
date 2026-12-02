@@ -3,6 +3,7 @@
  * user; assertions then look only at what a consumer of the module observes.
  */
 import { act } from '@testing-library/react';
+import esriConfig from './config.js';
 import identityManager, { type FakeCredential } from './IdentityManager.js';
 
 async function settle() {
@@ -18,15 +19,25 @@ async function settle() {
 export const arcgis = {
   reset() {
     identityManager.reset();
+    esriConfig.portalUrl = 'https://www.arcgis.com';
   },
+
+  esriConfig,
 
   /**
    * A valid session already exists (e.g. returning from the OAuth redirect).
    * Its record is in sessionStorage, or in localStorage if `persisted`.
+   * `refreshesTo` is the token a refresh of the stored credential yields.
    */
-  hasStoredSession(token: string, { persisted = false } = {}) {
+  hasStoredSession(token: string, { persisted = false, refreshesTo = null as string | null } = {}) {
     identityManager.storedToken = token;
     identityManager.storedIn = persisted ? localStorage : sessionStorage;
+    identityManager.storedTokenRefreshesTo = refreshesTo;
+  },
+
+  /** The next refresh of the stored session's credential fails. */
+  failNextRefresh(error: Error) {
+    identityManager.refreshFailure = error;
   },
 
   /**

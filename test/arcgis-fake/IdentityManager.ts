@@ -4,9 +4,11 @@
  * `./index.ts`) to play the part of the portal and the user.
  *
  * It models only the observable SDK behaviour the module relies on:
- * - `checkSignInStatus` resolves only when a session is already stored.
- * - `getCredential` starts sign-in; with the redirect flow the page navigates
- *   away, so the promise simply stays pending until the test signs the user in.
+ * - `getCredential` returns the credential already covering the URL; else,
+ *   once signed in to the portal, silently issues one for a federated server;
+ *   else reuses a stored session; else starts sign-in, and with the redirect
+ *   flow the page navigates away, so the promise stays pending until the test
+ *   signs the user in.
  * - A `Credential` emits `token-change` (no payload: read `credential.token`)
  *   and `destroy`; `destroyCredentials()` destroys every credential.
  * - Sign-in saves a record to the `esriJSAPIOAuth` storage entry at
@@ -21,6 +23,7 @@ type Listener = () => void;
 export class FakeCredential {
   private listeners = new Map<string, Set<Listener>>();
   nextRefreshToken: string | null = null;
+  nextRefreshError: Error | null = null;
 
   constructor(
     public token: string,
@@ -46,6 +49,11 @@ export class FakeCredential {
   }
 
   refreshToken() {
+    const error = this.nextRefreshError;
+    if (error) {
+      this.nextRefreshError = null;
+      return Promise.reject(error);
+    }
     if (this.nextRefreshToken !== null) this.setToken(this.nextRefreshToken);
     return Promise.resolve();
   }
@@ -75,6 +83,8 @@ class FakeIdentityManager {
   credentials: FakeCredential[] = [];
   storedToken: string | null = null;
   storedIn: Storage | null = null;
+  storedTokenRefreshesTo: string | null = null;
+  refreshFailure: Error | null = null;
   requestedUrls: string[] = [];
   pending: Pending[] = [];
 
@@ -83,6 +93,8 @@ class FakeIdentityManager {
     this.credentials = [];
     this.storedToken = null;
     this.storedIn = null;
+    this.storedTokenRefreshesTo = null;
+    this.refreshFailure = null;
     this.requestedUrls = [];
     this.pending = [];
   }
@@ -114,17 +126,19 @@ class FakeIdentityManager {
     this.storedIn.setItem(STORAGE_KEY, JSON.stringify(records));
   }
 
-  checkSignInStatus(url: string): Promise<FakeCredential> {
-    this.requestedUrls.push(url);
-    if (this.storedToken === null) {
-      return Promise.reject(new Error('identity-manager:not-signed-in'));
-    }
-    if (this.storedIn) this.saveRecord(this.storedIn);
-    return Promise.resolve(this.addCredential(this.storedToken, url));
-  }
-
   getCredential(url: string): Promise<FakeCredential> {
     this.requestedUrls.push(url);
+    const existing = this.findCredential(url);
+    if (existing) return Promise.resolve(existing);
+    const portalCredential = this.credentials[0];
+    if (portalCredential) return Promise.resolve(this.addCredential(`${portalCredential.token}+server`, url));
+    if (this.storedToken !== null) {
+      if (this.storedIn) this.saveRecord(this.storedIn);
+      const credential = this.addCredential(this.storedToken, url);
+      credential.nextRefreshToken = this.storedTokenRefreshesTo;
+      credential.nextRefreshError = this.refreshFailure;
+      return Promise.resolve(credential);
+    }
     return new Promise((resolve, reject) => this.pending.push({ url, resolve, reject }));
   }
 

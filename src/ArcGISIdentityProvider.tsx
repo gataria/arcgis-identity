@@ -57,6 +57,8 @@ export function ArcGISIdentityProvider({
   const oAuthInfoRef = useRef<OAuthInfo | null>(null);
   // Session Persistence is headless: we say when the choice is owed, the host asks.
   const [persistencePromptPending, setPersistencePromptPending] = useState(false);
+  // Bumped to sign in again (see `refresh`), which re-runs the gate.
+  const [signInAttempt, setSignInAttempt] = useState(0);
 
   useEffect(() => {
     // Whether this sign-in still owns the session status. Cleared on unmount and
@@ -92,15 +94,27 @@ export function ArcGISIdentityProvider({
     };
 
     const signIn = async () => {
-      const { identityManager, OAuthInfo } = await loadSdk();
+      const { identityManager, OAuthInfo, esriConfig } = await loadSdk();
       if (!live) return;
-      const oAuthInfo = new OAuthInfo({ ...oauthOptionsRef.current, appId, portalUrl });
+      // Portal items (e.g. web maps in <arcgis-map>) load from esriConfig's portal.
+      esriConfig.portalUrl = portalUrl;
+      const oAuthInfo = new OAuthInfo({
+        // The authorization-code flow yields a refresh token: it is what a
+        // persisted session keeps, so it can outlive the tab.
+        flowType: 'authorization-code',
+        ...oauthOptionsRef.current,
+        appId,
+        portalUrl,
+      });
       oAuthInfoRef.current = oAuthInfo;
       setActivePortal({ sharingUrl, oAuthInfo });
       identityManager.registerOAuthInfos([oAuthInfo]);
-      return identityManager
-        .checkSignInStatus(sharingUrl)
-        .catch(() => identityManager.getCredential(sharingUrl));
+      // Reuses a stored session if there is one, else starts interactive sign-in.
+      const credential = await identityManager.getCredential(sharingUrl);
+      // A stored session's token may have expired: refresh it before the gate
+      // sees it. If that fails, carry on; the SDK keeps refreshing on its own.
+      await credential.refreshToken()?.catch(() => {});
+      return credential;
     };
 
     signIn()
@@ -125,14 +139,23 @@ export function ArcGISIdentityProvider({
       live = false;
       for (const handle of handles) handle.remove();
     };
-  }, [appId, portalUrl, sharingUrl, tokenStore]);
+  }, [appId, portalUrl, sharingUrl, tokenStore, signInAttempt]);
 
   const session = useMemo<ArcGISIdentitySession>(
     () => ({
       status,
       error,
       signOut,
-      refresh: (resourceUrl = sharingUrl) => refreshToken(resourceUrl),
+      refresh: (resourceUrl = sharingUrl) => {
+        if (status === 'signedOut' || status === 'error' || status === 'unauthorized') {
+          // No live session to refresh: re-establish identity instead. Sign-in
+          // restarts and the gate runs again; the session reports the outcome.
+          setSession({ status: 'connecting' });
+          setSignInAttempt((attempt) => attempt + 1);
+          return Promise.resolve(null);
+        }
+        return refreshToken(resourceUrl);
+      },
       persistencePromptPending,
       persist: () => {
         if (oAuthInfoRef.current) persistSession(oAuthInfoRef.current);

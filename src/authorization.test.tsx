@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { arcgis } from '../test/arcgis-fake/index.js';
-import { ArcGISIdentityProvider, type ArcGISIdentityFallbackState } from './index.js';
+import { ArcGISIdentityProvider, type ArcGISIdentityFallbackState, useArcgisIdentity } from './index.js';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -49,6 +49,29 @@ describe('authorization gate', () => {
     expect(screen.getByText('protected')).toBeTruthy();
   });
 
+  it('refreshes a stored credential before the policy sees its token', async () => {
+    const authorize = vi.fn(async () => true);
+    arcgis.hasStoredSession('stored-token', { refreshesTo: 'fresh-token' });
+
+    renderGated(authorize);
+    await arcgis.settle();
+
+    expect(authorize).toHaveBeenCalledExactlyOnceWith('fresh-token');
+    expect(screen.getByText('protected')).toBeTruthy();
+  });
+
+  it('carries on with the stored token if that refresh fails', async () => {
+    const authorize = vi.fn(async () => true);
+    arcgis.hasStoredSession('stored-token');
+    arcgis.failNextRefresh(new Error('refresh failed'));
+
+    renderGated(authorize);
+    await arcgis.settle();
+
+    expect(authorize).toHaveBeenCalledExactlyOnceWith('stored-token');
+    expect(screen.getByText('protected')).toBeTruthy();
+  });
+
   it('goes to "unauthorized", not "error", when the policy resolves false', async () => {
     arcgis.hasStoredSession('token-1');
 
@@ -82,6 +105,31 @@ describe('authorization gate', () => {
     await arcgis.refreshTokenTo('token-3');
 
     expect(authorize).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('protected')).toBeTruthy();
+  });
+
+  it('runs the policy again when refresh() re-establishes identity after "unauthorized"', async () => {
+    let allowed = false;
+    const authorize = vi.fn(async () => allowed);
+    let refresh: (() => Promise<string | null>) | undefined;
+    function NoAccess() {
+      refresh = useArcgisIdentity().refresh;
+      return <p data-testid="fallback">no access</p>;
+    }
+    arcgis.hasStoredSession('token-1');
+    render(
+      <ArcGISIdentityProvider appId="app-123" authorize={authorize} fallback={() => <NoAccess />}>
+        <p>protected</p>
+      </ArcGISIdentityProvider>,
+    );
+    await arcgis.settle();
+    expect(screen.getByTestId('fallback')).toBeTruthy();
+
+    allowed = true; // e.g. an admin added the user to the app's group
+    await act(async () => void refresh?.());
+    await arcgis.settle();
+
+    expect(authorize).toHaveBeenCalledTimes(2);
     expect(screen.getByText('protected')).toBeTruthy();
   });
 

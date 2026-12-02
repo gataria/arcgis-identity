@@ -46,6 +46,36 @@ describe('ArcGISIdentityProvider', () => {
     ]);
   });
 
+  it('requests the authorization-code flow (which yields a refresh token) unless overridden', async () => {
+    const { unmount } = render(
+      <ArcGISIdentityProvider appId="app-123">
+        <p>protected</p>
+      </ArcGISIdentityProvider>,
+    );
+    await arcgis.settle();
+    expect(arcgis.oAuthInfos.at(-1)).toEqual(expect.objectContaining({ flowType: 'authorization-code' }));
+    unmount();
+
+    render(
+      <ArcGISIdentityProvider appId="app-123" oauthOptions={{ flowType: 'auto' }}>
+        <p>protected</p>
+      </ArcGISIdentityProvider>,
+    );
+    await arcgis.settle();
+    expect(arcgis.oAuthInfos.at(-1)).toEqual(expect.objectContaining({ flowType: 'auto' }));
+  });
+
+  it('points ArcGIS components at the provider portal', async () => {
+    render(
+      <ArcGISIdentityProvider appId="app-123" portalUrl="https://gis.example.org/portal">
+        <p>protected</p>
+      </ArcGISIdentityProvider>,
+    );
+    await arcgis.settle();
+
+    expect(arcgis.esriConfig.portalUrl).toBe('https://gis.example.org/portal');
+  });
+
   it('forwards OAuth options to the registered OAuthInfo', async () => {
     render(
       <ArcGISIdentityProvider appId="app-123" oauthOptions={{ popup: true, expiration: 120 }}>
@@ -290,8 +320,43 @@ describe('token access', () => {
     expect(tokenRef?.current).toBe('token-3');
   });
 
-  it('resolves refresh to null when there is no credential for the resource', async () => {
-    expect(await refreshToken('https://elsewhere.example.com/arcgis/rest/services')).toBeNull();
+  it('gets and refreshes a token for a federated server the user has not used yet', async () => {
+    arcgis.hasStoredSession('token-1');
+    render(
+      <ArcGISIdentityProvider appId="app-123" fallback={fallback}>
+        <p>protected</p>
+      </ArcGISIdentityProvider>,
+    );
+    await arcgis.settle();
+
+    const serverToken = await refreshToken('https://gis.example.org/server/rest/services/Parcels/FeatureServer');
+
+    expect(serverToken).toBe('token-1+server');
+  });
+
+  it('refresh() after sign-out signs the user back in', async () => {
+    let session: ReturnType<typeof useArcgisIdentity> | undefined;
+    function Probe() {
+      session = useArcgisIdentity();
+      return <p data-testid="status">{session.status}</p>;
+    }
+    arcgis.hasStoredSession('token-1');
+    render(
+      <ArcGISIdentityProvider appId="app-123" fallback={() => <Probe />}>
+        <Probe />
+      </ArcGISIdentityProvider>,
+    );
+    await arcgis.settle();
+    await act(async () => session?.signOut());
+    expect(screen.getByTestId('status').textContent).toBe('signedOut');
+
+    await act(async () => void session?.refresh());
+    await arcgis.settle();
+    expect(screen.getByTestId('status').textContent).toBe('connecting');
+    expect(arcgis.signInInProgress).toBe(true);
+
+    await arcgis.completeSignIn('token-2');
+    expect(screen.getByTestId('status').textContent).toBe('authenticated');
   });
 
   it('throws when the token hooks are used outside the provider', () => {

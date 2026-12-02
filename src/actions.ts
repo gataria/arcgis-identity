@@ -47,13 +47,14 @@ export function signOut(): void {
 
 /**
  * Refreshes the token for `resourceUrl` (default: the provider's portal) and
- * resolves to the new token, or `null` if no credential covers that resource.
- * A mounted provider picks up the new token through `token-change`.
+ * resolves to it. If no credential covers the resource yet (e.g. a server
+ * federated with the portal), one is obtained first; if the user is not signed
+ * in at all, that starts sign-in. A mounted provider picks up a new portal
+ * token through `token-change`.
  */
 export async function refreshToken(resourceUrl: string = activePortal.sharingUrl): Promise<string | null> {
   const { identityManager } = await loadSdk();
-  const credential = identityManager.findCredential(resourceUrl);
-  if (!credential) return null;
+  const credential = await identityManager.getCredential(resourceUrl);
   await credential.refreshToken();
   return credential.token || null;
 }

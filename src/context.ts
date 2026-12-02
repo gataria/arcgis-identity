@@ -6,7 +6,11 @@ export interface ArcGISIdentitySession {
   status: ArcGISIdentityStatus;
   error?: Error;
   signOut: () => void;
-  /** Refreshes the token for `resourceUrl` (default: the portal); resolves to it, or `null`. */
+  /**
+   * Refreshes the token for `resourceUrl` (default: the portal) and resolves to it.
+   * In `signedOut`, `error` or `unauthorized` it signs in again instead (re-running
+   * `authorize`) and resolves to `null`; follow `status` for the outcome.
+   */
   refresh: (resourceUrl?: string) => Promise<string | null>;
   /**
    * A "stay signed in?" choice is owed: the user is authenticated and the session
