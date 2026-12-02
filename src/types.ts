@@ -1,3 +1,4 @@
+import type { OAuthInfoProperties } from '@arcgis/core/identity/OAuthInfo.js';
 import type { ReactNode } from 'react';
 
 /**
@@ -27,6 +28,11 @@ export interface ArcGISIdentityProviderProps {
   appId: string;
   /** The ArcGIS Online or Enterprise portal. Defaults to `https://www.arcgis.com`. */
   portalUrl?: string;
+  /**
+   * Further `OAuthInfo` options (e.g. `popup`, `expiration`, `flowType`), forwarded
+   * as-is. Read when the provider signs in; later changes take effect on remount.
+   */
+  oauthOptions?: Omit<OAuthInfoProperties, 'appId' | 'portalUrl'>;
   /** Rendered instead of `children` whenever the session is not `authenticated`. */
   fallback?: (state: ArcGISIdentityFallbackState) => ReactNode;
   children: ReactNode;

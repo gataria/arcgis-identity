@@ -2,12 +2,16 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
 import { arcgis } from './arcgis-fake/index.js';
 
+const inBrowser = typeof window !== 'undefined';
+
 beforeEach(() => {
   arcgis.reset();
-  sessionStorage.clear();
-  localStorage.clear();
+  if (inBrowser) {
+    sessionStorage.clear();
+    localStorage.clear();
+  }
 });
 
 afterEach(() => {
-  cleanup();
+  if (inBrowser) cleanup();
 });
