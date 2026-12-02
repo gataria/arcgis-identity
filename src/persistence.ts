@@ -2,49 +2,66 @@ import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 
 /**
  * The ArcGIS SDK keeps OAuth sessions in one storage entry under this fixed
- * key, holding `{ [authNamespace]: { [portalUrl]: record } }`. Every app on
- * the origin shares that entry; set `oauthOptions.authNamespace` to keep two
+ * key, holding `{ [authNamespace]: { [portalUrl]: sessionRecord } }`. Every app
+ * on the origin shares that entry; set `oauthOptions.authNamespace` to keep two
  * same-origin apps apart. A fresh sign-in is saved to sessionStorage (it ends
  * with the tab) unless the user ticked the portal's own "Keep me signed in",
  * which saves to localStorage. On load the SDK reads both.
+ *
+ * Like the SDK, this module only ever touches its own app's slot, merging into
+ * whatever else the entry holds.
  */
 const STORAGE_KEY = 'esriJSAPIOAuth';
 
-type Records = Record<string, Record<string, unknown> | undefined>;
+type SessionRecords = Record<string, Record<string, unknown> | undefined>;
 
-function read(storage: Storage): Records {
+function readRecords(storage: Storage): SessionRecords {
   try {
     const parsed: unknown = JSON.parse(storage.getItem(STORAGE_KEY) ?? '{}');
-    return parsed && typeof parsed === 'object' ? (parsed as Records) : {};
+    return parsed && typeof parsed === 'object' ? (parsed as SessionRecords) : {};
   } catch {
     return {};
   }
 }
 
-// The SDK may update the info (e.g. to the user's org URL), so read it when used.
-const slotOf = (info: OAuthInfo) => [info.authNamespace, info.portalUrl] as const;
-
-export function isPersisted(info: OAuthInfo): boolean {
-  const [namespace, portalUrl] = slotOf(info);
-  return read(localStorage)[namespace]?.[portalUrl] !== undefined;
+function writeRecords(storage: Storage, records: SessionRecords): void {
+  storage.setItem(STORAGE_KEY, JSON.stringify(records));
 }
 
 /**
- * Moves this app's session record from sessionStorage to localStorage, merging
- * it into whatever other apps on the origin have stored there.
+ * This app's slot in the shared entry. Read from the OAuthInfo when used,
+ * since the SDK may update it after sign-in (e.g. to the user's org URL).
  */
+function slotOf(info: OAuthInfo) {
+  const { authNamespace, portalUrl } = info;
+  return {
+    get: (records: SessionRecords) => records[authNamespace]?.[portalUrl],
+    set(records: SessionRecords, record: unknown) {
+      records[authNamespace] = { ...records[authNamespace], [portalUrl]: record };
+    },
+    delete(records: SessionRecords) {
+      delete records[authNamespace]?.[portalUrl];
+    },
+  };
+}
+
+export function isPersisted(info: OAuthInfo): boolean {
+  return slotOf(info).get(readRecords(localStorage)) !== undefined;
+}
+
+/** Moves this app's session record from sessionStorage to localStorage. */
 export function persistSession(info: OAuthInfo): void {
-  const [namespace, portalUrl] = slotOf(info);
-  const session = read(sessionStorage);
-  const record = session[namespace]?.[portalUrl];
+  const slot = slotOf(info);
+  const tabRecords = readRecords(sessionStorage);
+  const record = slot.get(tabRecords);
   if (record === undefined) return;
 
-  const local = read(localStorage);
-  local[namespace] = { ...local[namespace], [portalUrl]: record };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(local));
+  const persistedRecords = readRecords(localStorage);
+  slot.set(persistedRecords, record);
+  writeRecords(localStorage, persistedRecords);
 
-  delete session[namespace]?.[portalUrl];
-  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  slot.delete(tabRecords);
+  writeRecords(sessionStorage, tabRecords);
 }
 
 /**
@@ -53,9 +70,9 @@ export function persistSession(info: OAuthInfo): void {
  * sign-out would leave a revoked session behind in localStorage.
  */
 export function forgetPersistedSession(info: OAuthInfo): void {
-  const [namespace, portalUrl] = slotOf(info);
-  const local = read(localStorage);
-  if (local[namespace]?.[portalUrl] === undefined) return;
-  delete local[namespace]?.[portalUrl];
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(local));
+  const slot = slotOf(info);
+  const persistedRecords = readRecords(localStorage);
+  if (slot.get(persistedRecords) === undefined) return;
+  slot.delete(persistedRecords);
+  writeRecords(localStorage, persistedRecords);
 }

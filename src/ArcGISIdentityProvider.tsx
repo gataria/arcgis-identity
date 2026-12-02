@@ -68,7 +68,6 @@ export function ArcGISIdentityProvider({
     const endSession = () => {
       if (!live) return;
       live = false;
-      tokenStore.set(null);
       setPersistencePromptPending(false);
       setSession({ status: 'signedOut' });
     };
@@ -123,6 +122,7 @@ export function ArcGISIdentityProvider({
         handles.push(
           // `token-change` carries no payload: read the token off the credential.
           credential.on('token-change', () => {
+            if (!live) return;
             if (credential.token) tokenStore.set(credential.token);
             else endSession();
           }),
@@ -140,6 +140,13 @@ export function ArcGISIdentityProvider({
       for (const handle of handles) handle.remove();
     };
   }, [appId, portalUrl, sharingUrl, tokenStore, signInAttempt]);
+
+  // Clear the token only once `children` have unmounted: React runs their
+  // effect cleanups before this effect, so every synchronous read inside
+  // `children` (render, effects, cleanups, handlers) still sees a token.
+  useEffect(() => {
+    if (status === 'signedOut') tokenStore.set(null);
+  }, [status, tokenStore]);
 
   const session = useMemo<ArcGISIdentitySession>(
     () => ({

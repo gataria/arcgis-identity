@@ -13,7 +13,7 @@ export interface ArcGISIdentitySession {
    */
   refresh: (resourceUrl?: string) => Promise<string | null>;
   /**
-   * A "stay signed in?" choice is owed: the user is authenticated and the session
+   * A Session Persistence choice is owed: the user is authenticated and the session
    * is not yet persisted. The host renders (and times) the prompt.
    */
   persistencePromptPending: boolean;

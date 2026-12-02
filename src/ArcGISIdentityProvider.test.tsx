@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, useEffect } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { arcgis } from '../test/arcgis-fake/index.js';
@@ -271,6 +271,37 @@ describe('token access', () => {
     await arcgis.refreshTokenTo('token-2');
 
     expect(screen.getByTestId('token').textContent).toBe('token-2');
+  });
+
+  it('still gives children a token while they unmount on sign-out', async () => {
+    const readsOnUnmount: unknown[] = [];
+    function TokenProbe() {
+      const tokenRef = useArcgisToken();
+      useEffect(
+        () => () => {
+          try {
+            readsOnUnmount.push(tokenRef.current);
+          } catch (error) {
+            readsOnUnmount.push(error);
+          }
+        },
+        [tokenRef],
+      );
+      return <p>probe</p>;
+    }
+
+    arcgis.hasStoredSession('token-1');
+    render(
+      <ArcGISIdentityProvider appId="app-123" fallback={fallback}>
+        <TokenProbe />
+      </ArcGISIdentityProvider>,
+    );
+    await arcgis.settle();
+
+    await arcgis.clearToken();
+
+    expect(screen.queryByText('probe')).toBeNull();
+    expect(readsOnUnmount).toEqual(['token-1']);
   });
 
   it('throws on a stale read of the token ref after sign-out', async () => {
