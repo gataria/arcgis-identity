@@ -9,6 +9,10 @@
  *   away, so the promise simply stays pending until the test signs the user in.
  * - A `Credential` emits `token-change` (no payload: read `credential.token`)
  *   and `destroy`; `destroyCredentials()` destroys every credential.
+ * - Sign-in saves a record to the `esriJSAPIOAuth` storage entry at
+ *   `[authNamespace][portalUrl]`: in sessionStorage, or in localStorage if the
+ *   user ticked the portal's "Keep me signed in". Destroying the credential
+ *   deletes the record only from the storage it was saved to.
  */
 import type OAuthInfo from './OAuthInfo.js';
 
@@ -58,10 +62,19 @@ interface Pending {
   reject: (error: unknown) => void;
 }
 
+const STORAGE_KEY = 'esriJSAPIOAuth';
+
+type Records = Record<string, Record<string, unknown>>;
+
+function readRecords(storage: Storage): Records {
+  return JSON.parse(storage.getItem(STORAGE_KEY) ?? '{}') as Records;
+}
+
 class FakeIdentityManager {
   oAuthInfos: OAuthInfo[] = [];
   credentials: FakeCredential[] = [];
   storedToken: string | null = null;
+  storedIn: Storage | null = null;
   requestedUrls: string[] = [];
   pending: Pending[] = [];
 
@@ -69,12 +82,36 @@ class FakeIdentityManager {
     this.oAuthInfos = [];
     this.credentials = [];
     this.storedToken = null;
+    this.storedIn = null;
     this.requestedUrls = [];
     this.pending = [];
   }
 
+  /** Like the SDK, a new info replaces any registered for the same portal. */
   registerOAuthInfos(infos: OAuthInfo[]) {
-    this.oAuthInfos.push(...infos);
+    for (const info of infos) {
+      this.oAuthInfos = this.oAuthInfos.filter((i) => i.portalUrl !== info.portalUrl);
+      this.oAuthInfos.push(info);
+    }
+  }
+
+  /** Writes the record the SDK saves on sign-in, merged into the shared entry. */
+  saveRecord(storage: Storage, userId = 'test-user') {
+    const info = this.oAuthInfos.at(-1);
+    if (!info) throw new Error('No OAuthInfo registered');
+    const namespace = info.authNamespace;
+    const records = readRecords(storage);
+    records[namespace] = { ...records[namespace], [info.portalUrl]: { appId: info.appId, userId } };
+    storage.setItem(STORAGE_KEY, JSON.stringify(records));
+    this.storedIn = storage;
+  }
+
+  deleteRecord() {
+    const info = this.oAuthInfos.at(-1);
+    if (!info || !this.storedIn) return;
+    const records = readRecords(this.storedIn);
+    delete records[info.authNamespace]?.[info.portalUrl];
+    this.storedIn.setItem(STORAGE_KEY, JSON.stringify(records));
   }
 
   checkSignInStatus(url: string): Promise<FakeCredential> {
@@ -82,6 +119,7 @@ class FakeIdentityManager {
     if (this.storedToken === null) {
       return Promise.reject(new Error('identity-manager:not-signed-in'));
     }
+    if (this.storedIn) this.saveRecord(this.storedIn);
     return Promise.resolve(this.addCredential(this.storedToken, url));
   }
 
@@ -97,6 +135,7 @@ class FakeIdentityManager {
 
   destroyCredentials() {
     const all = this.credentials;
+    this.deleteRecord();
     this.credentials = [];
     this.storedToken = null;
     for (const credential of all) credential.destroy();

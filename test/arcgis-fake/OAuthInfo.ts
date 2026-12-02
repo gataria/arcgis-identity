@@ -2,6 +2,7 @@
 export default class OAuthInfo {
   appId?: string;
   portalUrl = 'https://www.arcgis.com';
+  authNamespace = '/';
   flowType = 'auto';
   popup = false;
   [option: string]: unknown;

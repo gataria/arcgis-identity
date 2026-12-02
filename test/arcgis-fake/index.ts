@@ -17,15 +17,23 @@ export const arcgis = {
     identityManager.reset();
   },
 
-  /** A valid session already exists (e.g. returning from the OAuth redirect). */
-  hasStoredSession(token: string) {
+  /**
+   * A valid session already exists (e.g. returning from the OAuth redirect).
+   * Its record is in sessionStorage, or in localStorage if `persisted`.
+   */
+  hasStoredSession(token: string, { persisted = false } = {}) {
     identityManager.storedToken = token;
+    identityManager.storedIn = persisted ? localStorage : sessionStorage;
   },
 
-  /** The user completes the interactive sign-in the module started. */
-  async completeSignIn(token: string) {
+  /**
+   * The user completes the interactive sign-in the module started, optionally
+   * ticking the portal's own "Keep me signed in" box.
+   */
+  async completeSignIn(token: string, { keepSignedIn = false } = {}) {
     const pending = identityManager.pending.shift();
     if (!pending) throw new Error('No sign-in is in progress');
+    identityManager.saveRecord(keepSignedIn ? localStorage : sessionStorage);
     pending.resolve(identityManager.addCredential(token, pending.url));
     await settle();
   },

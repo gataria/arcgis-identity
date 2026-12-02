@@ -1,8 +1,9 @@
 import IdentityManager from '@arcgis/core/identity/IdentityManager.js';
 import OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_PORTAL_URL, refreshToken, setDefaultResourceUrl, sharingUrlOf, signOut } from './actions.js';
+import { DEFAULT_PORTAL_URL, refreshToken, setActivePortal, sharingUrlOf, signOut } from './actions.js';
 import { type ArcGISIdentitySession, SessionContext, TokenContext } from './context.js';
+import { isPersisted, persistSession } from './persistence.js';
 import { createTokenStore } from './tokenStore.js';
 import type { ArcGISIdentityFallbackState, ArcGISIdentityProviderProps } from './types.js';
 
@@ -53,6 +54,9 @@ export function ArcGISIdentityProvider({
   oauthOptionsRef.current = oauthOptions;
   const authorizeRef = useRef(authorize);
   authorizeRef.current = authorize;
+  const oAuthInfoRef = useRef<OAuthInfo | null>(null);
+  // Session Persistence is headless: we say when the choice is owed, the host asks.
+  const [persistencePromptPending, setPersistencePromptPending] = useState(false);
 
   useEffect(() => {
     // Whether this sign-in still owns the session status. Cleared on unmount and
@@ -63,6 +67,7 @@ export function ArcGISIdentityProvider({
       if (!live) return;
       live = false;
       tokenStore.set(null);
+      setPersistencePromptPending(false);
       setSession({ status: 'signedOut' });
     };
 
@@ -80,10 +85,15 @@ export function ArcGISIdentityProvider({
         }
       }
       setSession({ status: 'authenticated' });
+      // Owed only if the session isn't already persisted (e.g. by the portal's
+      // own "Keep me signed in" box).
+      setPersistencePromptPending(!isPersisted(oAuthInfo));
     };
 
-    setDefaultResourceUrl(sharingUrl);
-    IdentityManager.registerOAuthInfos([new OAuthInfo({ ...oauthOptionsRef.current, appId, portalUrl })]);
+    const oAuthInfo = new OAuthInfo({ ...oauthOptionsRef.current, appId, portalUrl });
+    oAuthInfoRef.current = oAuthInfo;
+    setActivePortal(sharingUrl, oAuthInfo);
+    IdentityManager.registerOAuthInfos([oAuthInfo]);
 
     IdentityManager.checkSignInStatus(sharingUrl)
       .catch(() => IdentityManager.getCredential(sharingUrl))
@@ -116,8 +126,14 @@ export function ArcGISIdentityProvider({
       error,
       signOut,
       refresh: (resourceUrl = sharingUrl) => refreshToken(resourceUrl),
+      persistencePromptPending,
+      persist: () => {
+        if (oAuthInfoRef.current) persistSession(oAuthInfoRef.current);
+        setPersistencePromptPending(false);
+      },
+      dismissPersistencePrompt: () => setPersistencePromptPending(false),
     }),
-    [status, error, sharingUrl],
+    [status, error, sharingUrl, persistencePromptPending],
   );
 
   return (

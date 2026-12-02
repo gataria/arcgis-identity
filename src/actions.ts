@@ -1,4 +1,6 @@
 import IdentityManager from '@arcgis/core/identity/IdentityManager.js';
+import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
+import { forgetPersistedSession } from './persistence.js';
 
 export const DEFAULT_PORTAL_URL = 'https://www.arcgis.com';
 
@@ -13,20 +15,24 @@ export function sharingUrlOf(portalUrl: string): string {
 }
 
 // The IdentityManager is a page-wide singleton and there is one provider per
-// app, so the mounted provider's portal is the default for standalone actions.
-let defaultResourceUrl = sharingUrlOf(DEFAULT_PORTAL_URL);
+// app, so the mounted provider's portal is what the standalone actions act on.
+let active: { sharingUrl: string; oAuthInfo?: OAuthInfo } = {
+  sharingUrl: sharingUrlOf(DEFAULT_PORTAL_URL),
+};
 
-export function setDefaultResourceUrl(url: string): void {
-  defaultResourceUrl = url;
+export function setActivePortal(sharingUrl: string, oAuthInfo: OAuthInfo): void {
+  active = { sharingUrl, oAuthInfo };
 }
 
 /**
  * Signs the user out of every portal by destroying all IdentityManager
- * credentials (OAuth tokens are revoked). A mounted provider observes the
- * credential's `destroy` and moves to `signedOut`.
+ * credentials (OAuth tokens are revoked) and dropping any persisted session.
+ * A mounted provider observes the credential's `destroy` and moves to `signedOut`.
  */
 export function signOut(): void {
+  const { oAuthInfo } = active;
   IdentityManager.destroyCredentials();
+  if (oAuthInfo) forgetPersistedSession(oAuthInfo);
 }
 
 /**
@@ -34,7 +40,7 @@ export function signOut(): void {
  * resolves to the new token, or `null` if no credential covers that resource.
  * A mounted provider picks up the new token through `token-change`.
  */
-export async function refreshToken(resourceUrl: string = defaultResourceUrl): Promise<string | null> {
+export async function refreshToken(resourceUrl: string = active.sharingUrl): Promise<string | null> {
   const credential = IdentityManager.findCredential(resourceUrl);
   if (!credential) return null;
   await credential.refreshToken();

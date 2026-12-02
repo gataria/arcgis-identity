@@ -8,6 +8,15 @@ export interface ArcGISIdentitySession {
   signOut: () => void;
   /** Refreshes the token for `resourceUrl` (default: the portal); resolves to it, or `null`. */
   refresh: (resourceUrl?: string) => Promise<string | null>;
+  /**
+   * A "stay signed in?" choice is owed: the user is authenticated and the session
+   * is not yet persisted. The host renders (and times) the prompt.
+   */
+  persistencePromptPending: boolean;
+  /** Keep the session after the tab closes: moves it to localStorage. */
+  persist: () => void;
+  /** Keep the session for this tab only. */
+  dismissPersistencePrompt: () => void;
 }
 
 export const SessionContext = createContext<ArcGISIdentitySession | null>(null);
