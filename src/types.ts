@@ -33,6 +33,12 @@ export interface ArcGISIdentityProviderProps {
    * as-is. Read when the provider signs in; later changes take effect on remount.
    */
   oauthOptions?: Omit<OAuthInfoProperties, 'appId' | 'portalUrl'>;
+  /**
+   * The host's authorization policy (e.g. portal-group membership), run once each
+   * time the user authenticates, not on token refreshes. `children` render only
+   * if it resolves `true`; `false` gives `unauthorized`, throwing gives `error`.
+   */
+  authorize?: (token: string) => Promise<boolean>;
   /** Rendered instead of `children` whenever the session is not `authenticated`. */
   fallback?: (state: ArcGISIdentityFallbackState) => ReactNode;
   children: ReactNode;

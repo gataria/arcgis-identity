@@ -32,6 +32,7 @@ export function ArcGISIdentityProvider({
   appId,
   portalUrl = DEFAULT_PORTAL_URL,
   oauthOptions,
+  authorize,
   fallback,
   children,
 }: ArcGISIdentityProviderProps) {
@@ -50,13 +51,35 @@ export function ArcGISIdentityProvider({
   // Read at sign-in only, so an inline options object doesn't restart sign-in every render.
   const oauthOptionsRef = useRef(oauthOptions);
   oauthOptionsRef.current = oauthOptions;
+  const authorizeRef = useRef(authorize);
+  authorizeRef.current = authorize;
 
   useEffect(() => {
-    let active = true;
+    // Whether this sign-in still owns the session status. Cleared on unmount and
+    // when the session ends, so late results (e.g. a slow `authorize`) are ignored.
+    let live = true;
     const handles: { remove(): void }[] = [];
     const endSession = () => {
+      if (!live) return;
+      live = false;
       tokenStore.set(null);
       setSession({ status: 'signedOut' });
+    };
+
+    // ADR-0002: the gate is ours, the policy is the host's. It runs once per
+    // authentication; token refreshes only update the token store.
+    const authorizeSession = async (token: string) => {
+      const policy = authorizeRef.current;
+      if (policy) {
+        setSession({ status: 'authorizing' });
+        const allowed = await policy(token);
+        if (!live) return;
+        if (!allowed) {
+          setSession({ status: 'unauthorized' });
+          return;
+        }
+      }
+      setSession({ status: 'authenticated' });
     };
 
     setDefaultResourceUrl(sharingUrl);
@@ -65,7 +88,7 @@ export function ArcGISIdentityProvider({
     IdentityManager.checkSignInStatus(sharingUrl)
       .catch(() => IdentityManager.getCredential(sharingUrl))
       .then((credential) => {
-        if (!active) return;
+        if (!live) return;
         handles.push(
           // `token-change` carries no payload: read the token off the credential.
           credential.on('token-change', () => {
@@ -75,14 +98,14 @@ export function ArcGISIdentityProvider({
           credential.on('destroy', endSession),
         );
         tokenStore.set(credential.token);
-        setSession({ status: 'authenticated' });
+        return authorizeSession(credential.token);
       })
       .catch((cause: unknown) => {
-        if (active) setSession({ status: 'error', error: toError(cause) });
+        if (live) setSession({ status: 'error', error: toError(cause) });
       });
 
     return () => {
-      active = false;
+      live = false;
       for (const handle of handles) handle.remove();
     };
   }, [appId, portalUrl, sharingUrl, tokenStore]);
