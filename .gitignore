@@ -1,2 +1,4 @@
 # Personal Claude Code setup
 .devcontainer
+node_modules
+dist
