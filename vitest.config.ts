@@ -14,6 +14,7 @@ export default defineConfig({
     alias: {
       '@arcgis/core/identity/IdentityManager.js': fake('IdentityManager.ts'),
       '@arcgis/core/identity/OAuthInfo.js': fake('OAuthInfo.ts'),
+      '@arcgis/core/config.js': fake('config.ts'),
     },
   },
 });

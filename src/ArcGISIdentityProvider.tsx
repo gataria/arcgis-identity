@@ -1,9 +1,9 @@
-import IdentityManager from '@arcgis/core/identity/IdentityManager.js';
-import OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
+import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_PORTAL_URL, refreshToken, setActivePortal, sharingUrlOf, signOut } from './actions.js';
 import { type ArcGISIdentitySession, SessionContext, TokenContext } from './context.js';
 import { isPersisted, persistSession } from './persistence.js';
+import { loadSdk } from './sdk.js';
 import { createTokenStore } from './tokenStore.js';
 import type { ArcGISIdentityFallbackState, ArcGISIdentityProviderProps } from './types.js';
 
@@ -87,18 +87,25 @@ export function ArcGISIdentityProvider({
       setSession({ status: 'authenticated' });
       // Owed only if the session isn't already persisted (e.g. by the portal's
       // own "Keep me signed in" box).
-      setPersistencePromptPending(!isPersisted(oAuthInfo));
+      const oAuthInfo = oAuthInfoRef.current;
+      setPersistencePromptPending(oAuthInfo !== null && !isPersisted(oAuthInfo));
     };
 
-    const oAuthInfo = new OAuthInfo({ ...oauthOptionsRef.current, appId, portalUrl });
-    oAuthInfoRef.current = oAuthInfo;
-    setActivePortal(sharingUrl, oAuthInfo);
-    IdentityManager.registerOAuthInfos([oAuthInfo]);
+    const signIn = async () => {
+      const { identityManager, OAuthInfo } = await loadSdk();
+      if (!live) return;
+      const oAuthInfo = new OAuthInfo({ ...oauthOptionsRef.current, appId, portalUrl });
+      oAuthInfoRef.current = oAuthInfo;
+      setActivePortal({ sharingUrl, oAuthInfo });
+      identityManager.registerOAuthInfos([oAuthInfo]);
+      return identityManager
+        .checkSignInStatus(sharingUrl)
+        .catch(() => identityManager.getCredential(sharingUrl));
+    };
 
-    IdentityManager.checkSignInStatus(sharingUrl)
-      .catch(() => IdentityManager.getCredential(sharingUrl))
+    signIn()
       .then((credential) => {
-        if (!live) return;
+        if (!credential || !live) return;
         handles.push(
           // `token-change` carries no payload: read the token off the credential.
           credential.on('token-change', () => {

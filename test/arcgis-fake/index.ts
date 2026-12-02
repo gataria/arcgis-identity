@@ -6,9 +6,12 @@ import { act } from '@testing-library/react';
 import identityManager, { type FakeCredential } from './IdentityManager.js';
 
 async function settle() {
-  // Let promise chains inside the provider run, inside act() so React commits.
+  // Let promise chains inside the provider (including the SDK's first dynamic
+  // import) run, inside act() so React commits.
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (let tick = 0; tick < 10; tick += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
   });
 }
 

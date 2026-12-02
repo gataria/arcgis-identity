@@ -1,6 +1,6 @@
-import IdentityManager from '@arcgis/core/identity/IdentityManager.js';
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import { forgetPersistedSession } from './persistence.js';
+import { type ArcGISSdk, loadSdk, loadedSdk } from './sdk.js';
 
 export const DEFAULT_PORTAL_URL = 'https://www.arcgis.com';
 
@@ -14,14 +14,18 @@ export function sharingUrlOf(portalUrl: string): string {
   return `${portalUrl.replace(/\/+$/, '')}/sharing`;
 }
 
+/** The portal the mounted provider signs in to, and the OAuthInfo it registered. */
+export interface ActivePortal {
+  sharingUrl: string;
+  oAuthInfo?: OAuthInfo;
+}
+
 // The IdentityManager is a page-wide singleton and there is one provider per
 // app, so the mounted provider's portal is what the standalone actions act on.
-let active: { sharingUrl: string; oAuthInfo?: OAuthInfo } = {
-  sharingUrl: sharingUrlOf(DEFAULT_PORTAL_URL),
-};
+let activePortal: ActivePortal = { sharingUrl: sharingUrlOf(DEFAULT_PORTAL_URL) };
 
-export function setActivePortal(sharingUrl: string, oAuthInfo: OAuthInfo): void {
-  active = { sharingUrl, oAuthInfo };
+export function setActivePortal(portal: ActivePortal): void {
+  activePortal = portal;
 }
 
 /**
@@ -30,9 +34,15 @@ export function setActivePortal(sharingUrl: string, oAuthInfo: OAuthInfo): void 
  * A mounted provider observes the credential's `destroy` and moves to `signedOut`.
  */
 export function signOut(): void {
-  const { oAuthInfo } = active;
-  IdentityManager.destroyCredentials();
-  if (oAuthInfo) forgetPersistedSession(oAuthInfo);
+  const { oAuthInfo } = activePortal;
+  const destroy = ({ identityManager }: ArcGISSdk) => {
+    identityManager.destroyCredentials();
+    if (oAuthInfo) forgetPersistedSession(oAuthInfo);
+  };
+  // Synchronous once a provider has loaded the SDK, so the gate shuts at once.
+  const sdk = loadedSdk();
+  if (sdk) destroy(sdk);
+  else void loadSdk().then(destroy);
 }
 
 /**
@@ -40,8 +50,9 @@ export function signOut(): void {
  * resolves to the new token, or `null` if no credential covers that resource.
  * A mounted provider picks up the new token through `token-change`.
  */
-export async function refreshToken(resourceUrl: string = active.sharingUrl): Promise<string | null> {
-  const credential = IdentityManager.findCredential(resourceUrl);
+export async function refreshToken(resourceUrl: string = activePortal.sharingUrl): Promise<string | null> {
+  const { identityManager } = await loadSdk();
+  const credential = identityManager.findCredential(resourceUrl);
   if (!credential) return null;
   await credential.refreshToken();
   return credential.token || null;
