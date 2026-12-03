@@ -2,6 +2,9 @@
 
 Headless React provider and hooks for signing a browser user in to an ArcGIS Online or Enterprise portal.
 
+> [!WARNING]
+> This package has only been tested with `@arcgis/core` 5.2, `react` 19.3 and `react-dom` 19.3. Its peer dependency ranges also allow `@arcgis/core` 4.30+ and React 18, because it uses only APIs those versions provide (the ArcGIS core identity APIs, not the ArcGIS web components). Those combinations are untested: use them at your own risk.
+
 <!-- TODO: overview and usage. -->
 
 ## Installing
