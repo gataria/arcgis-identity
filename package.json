@@ -20,7 +20,8 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "prepare": "npm run build"
   },
   "peerDependencies": {
     "@arcgis/core": "^4.30.0 || ^5.0.0",
