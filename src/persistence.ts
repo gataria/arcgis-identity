@@ -45,8 +45,16 @@ function slotOf(info: OAuthInfo) {
   };
 }
 
-export function isPersisted(info: OAuthInfo): boolean {
-  return slotOf(info).get(readRecords(localStorage)) !== undefined;
+/**
+ * Whether this app's live session is tab-only, i.e. the SDK saved it to
+ * sessionStorage. That is where every sign-in lands unless the user ticked the
+ * portal's own "Keep me signed in", which SSO sign-ins (Microsoft, Google, ...)
+ * don't offer. Check sessionStorage, not localStorage: when a persisted session
+ * expires, the SDK leaves its record in localStorage and saves the next sign-in
+ * to sessionStorage, and that new session still needs the choice.
+ */
+export function isTabOnly(info: OAuthInfo): boolean {
+  return slotOf(info).get(readRecords(sessionStorage)) !== undefined;
 }
 
 /** Moves this app's session record from sessionStorage to localStorage. */

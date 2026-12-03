@@ -63,6 +63,22 @@ describe('session persistence', () => {
     expect(probe.session.persistencePromptPending).toBe(false);
   });
 
+  it('asks again when a fresh tab-only sign-in sits beside an expired persisted session', async () => {
+    // e.g. an SSO user persisted weeks ago; that session expired, and the SDK
+    // saved their new sign-in to sessionStorage, leaving the old record behind.
+    const expired = { '/': { 'https://www.arcgis.com': { appId: 'app-123', userId: 'old-session' } } };
+    localStorage.setItem(KEY, JSON.stringify(expired));
+    const probe = renderSession();
+    await arcgis.settle();
+
+    await arcgis.completeSignIn('token-1');
+    expect(probe.session.persistencePromptPending).toBe(true);
+
+    act(() => probe.session.persist());
+
+    expect(stored(localStorage)['/']['https://www.arcgis.com']).toEqual({ appId: 'app-123', userId: 'test-user' });
+  });
+
   it('owes no choice when the user ticked the portal\'s own "Keep me signed in"', async () => {
     const probe = renderSession();
     await arcgis.settle();

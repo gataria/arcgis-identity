@@ -2,7 +2,7 @@ import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_PORTAL_URL, refreshToken, setActivePortal, sharingUrlOf, signOut } from './actions.js';
 import { type ArcGISIdentitySession, SessionContext, TokenContext } from './context.js';
-import { isPersisted, persistSession } from './persistence.js';
+import { isTabOnly, persistSession } from './persistence.js';
 import { loadSdk } from './sdk.js';
 import { createTokenStore } from './tokenStore.js';
 import type { ArcGISIdentityFallbackState, ArcGISIdentityProviderProps } from './types.js';
@@ -86,10 +86,9 @@ export function ArcGISIdentityProvider({
         }
       }
       setSession({ status: 'authenticated' });
-      // Owed only if the session isn't already persisted (e.g. by the portal's
-      // own "Keep me signed in" box).
+      // Owed while the session is tab-only (see isTabOnly).
       const oAuthInfo = oAuthInfoRef.current;
-      setPersistencePromptPending(oAuthInfo !== null && !isPersisted(oAuthInfo));
+      setPersistencePromptPending(oAuthInfo !== null && isTabOnly(oAuthInfo));
     };
 
     const signIn = async () => {
