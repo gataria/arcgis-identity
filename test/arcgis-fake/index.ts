@@ -6,6 +6,8 @@ import { act } from '@testing-library/react';
 import esriConfig from './config.js';
 import identityManager, { type FakeCredential } from './IdentityManager.js';
 
+export { sessionRecord } from './IdentityManager.js';
+
 async function settle() {
   // Let promise chains inside the provider (including the SDK's first dynamic
   // import) run, inside act() so React commits.
@@ -47,7 +49,7 @@ export const arcgis = {
   async completeSignIn(token: string, { keepSignedIn = false } = {}) {
     const pending = identityManager.pending.shift();
     if (!pending) throw new Error('No sign-in is in progress');
-    identityManager.saveRecord(keepSignedIn ? localStorage : sessionStorage);
+    identityManager.saveSignInRecords(keepSignedIn);
     pending.resolve(identityManager.addCredential(token, pending.url));
     await settle();
   },

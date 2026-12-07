@@ -12,9 +12,12 @@
  * - A `Credential` emits `token-change` (no payload: read `credential.token`)
  *   and `destroy`; `destroyCredentials()` destroys every credential.
  * - Sign-in saves a record to the `esriJSAPIOAuth` storage entry at
- *   `[authNamespace][portalUrl]`: in sessionStorage, or in localStorage if the
- *   user ticked the portal's "Keep me signed in". Destroying the credential
- *   deletes the record only from the storage it was saved to.
+ *   `[authNamespace][portalUrl]`, in the SDK's order: an in-progress record
+ *   (all `null` once the PKCE values are spent) goes to sessionStorage; the
+ *   real record then goes to sessionStorage, or to localStorage if the user
+ *   ticked the portal's "Keep me signed in", which leaves the empty
+ *   sessionStorage record behind. Destroying the credential deletes the
+ *   record only from the storage it was saved to.
  */
 import type OAuthInfo from './OAuthInfo.js';
 
@@ -74,6 +77,40 @@ const STORAGE_KEY = 'esriJSAPIOAuth';
 
 type Records = Record<string, Record<string, unknown>>;
 
+const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** The shape the SDK's OAuthCredential saves. */
+export interface SessionRecord {
+  appId: string | null;
+  codeVerifier: string | null;
+  expires: number | null;
+  refreshToken: string | null;
+  ssl: boolean | null;
+  stateUID: string | null;
+  token: string | null;
+  userId: string | null;
+}
+
+/** A signed-in session (authorization-code flow): a refresh token, no access token. */
+export function sessionRecord(appId: string, overrides: Partial<SessionRecord> = {}): SessionRecord {
+  return {
+    appId,
+    codeVerifier: null,
+    expires: Date.now() + TWO_WEEKS_MS,
+    refreshToken: 'refresh-token',
+    ssl: true,
+    stateUID: null,
+    token: null,
+    userId: 'test-user',
+    ...overrides,
+  };
+}
+
+/** What the SDK leaves once an in-progress sign-in's PKCE values are spent. */
+function spentSignInRecord(appId: string): SessionRecord {
+  return { ...sessionRecord(appId), expires: null, refreshToken: null, ssl: null, userId: null };
+}
+
 function readRecords(storage: Storage): Records {
   return JSON.parse(storage.getItem(STORAGE_KEY) ?? '{}') as Records;
 }
@@ -107,15 +144,29 @@ class FakeIdentityManager {
     }
   }
 
-  /** Writes the record the SDK saves on sign-in, merged into the shared entry. */
-  saveRecord(storage: Storage, userId = 'test-user') {
+  /** Writes a record to this app's slot, merged into the shared entry. */
+  private writeRecord(storage: Storage, record: SessionRecord) {
     const info = this.oAuthInfos.at(-1);
     if (!info) throw new Error('No OAuthInfo registered');
-    const namespace = info.authNamespace;
     const records = readRecords(storage);
-    records[namespace] = { ...records[namespace], [info.portalUrl]: { appId: info.appId, userId } };
+    records[info.authNamespace] = { ...records[info.authNamespace], [info.portalUrl]: record };
     storage.setItem(STORAGE_KEY, JSON.stringify(records));
+  }
+
+  private get appId() {
+    return String(this.oAuthInfos.at(-1)?.appId);
+  }
+
+  /** The record of a session the SDK restores from storage. */
+  saveRecord(storage: Storage) {
+    this.writeRecord(storage, sessionRecord(this.appId));
     this.storedIn = storage;
+  }
+
+  /** The SDK's saves during an interactive (redirect) sign-in. */
+  saveSignInRecords(keepSignedIn: boolean) {
+    this.writeRecord(sessionStorage, spentSignInRecord(this.appId));
+    this.saveRecord(keepSignedIn ? localStorage : sessionStorage);
   }
 
   deleteRecord() {

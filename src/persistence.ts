@@ -46,15 +46,30 @@ function slotOf(info: OAuthInfo) {
 }
 
 /**
- * Whether this app's live session is tab-only, i.e. the SDK saved it to
- * sessionStorage. That is where every sign-in lands unless the user ticked the
- * portal's own "Keep me signed in", which SSO sign-ins (Microsoft, Google, ...)
- * don't offer. Check sessionStorage, not localStorage: when a persisted session
- * expires, the SDK leaves its record in localStorage and saves the next sign-in
- * to sessionStorage, and that new session still needs the choice.
+ * Whether a stored record holds a usable session, by the SDK's own rule
+ * (OAuthCredential.isValid): a user, a refresh or access token, and not
+ * expired. A record can exist without holding one: the SDK leaves expired
+ * records behind, and an all-`null` one in sessionStorage after a sign-in
+ * that saved the real record to localStorage.
+ */
+function holdsSession(record: unknown): boolean {
+  if (!record || typeof record !== 'object') return false;
+  const { userId, refreshToken, token, expires } = record as Record<string, unknown>;
+  if (!userId || !(refreshToken || token)) return false;
+  if (expires === null || expires === undefined) return Boolean(refreshToken);
+  return typeof expires === 'number' && expires > Date.now();
+}
+
+/**
+ * Whether this app's live session is tab-only: sessionStorage holds it and
+ * localStorage does not. Every sign-in lands in sessionStorage unless the user
+ * ticked the portal's own "Keep me signed in", which SSO sign-ins (Microsoft,
+ * Google, ...) don't offer. Judge by whether records hold a session, not
+ * whether they exist: the SDK leaves expired and empty records behind.
  */
 export function isTabOnly(info: OAuthInfo): boolean {
-  return slotOf(info).get(readRecords(sessionStorage)) !== undefined;
+  const slot = slotOf(info);
+  return holdsSession(slot.get(readRecords(sessionStorage))) && !holdsSession(slot.get(readRecords(localStorage)));
 }
 
 /** Moves this app's session record from sessionStorage to localStorage. */
@@ -62,7 +77,8 @@ export function persistSession(info: OAuthInfo): void {
   const slot = slotOf(info);
   const tabRecords = readRecords(sessionStorage);
   const record = slot.get(tabRecords);
-  if (record === undefined) return;
+  // Never move a record that holds no session: it could overwrite a real one.
+  if (!holdsSession(record)) return;
 
   const persistedRecords = readRecords(localStorage);
   slot.set(persistedRecords, record);

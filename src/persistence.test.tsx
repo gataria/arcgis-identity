@@ -1,10 +1,12 @@
 import { act, render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { arcgis } from '../test/arcgis-fake/index.js';
+import { arcgis, sessionRecord } from '../test/arcgis-fake/index.js';
 import { type ArcGISIdentitySession, ArcGISIdentityProvider, type ArcGISIdentityProviderProps, useArcgisIdentity } from './index.js';
 
 const KEY = 'esriJSAPIOAuth';
+const PORTAL = 'https://www.arcgis.com';
 const stored = (storage: Storage) => JSON.parse(storage.getItem(KEY) ?? '{}');
+const slot = (storage: Storage, namespace = '/') => stored(storage)[namespace]?.[PORTAL];
 
 function renderSession(props: Partial<ArcGISIdentityProviderProps> = {}) {
   const probe: { session?: ArcGISIdentitySession } = {};
@@ -33,13 +35,14 @@ describe('session persistence', () => {
 
     await arcgis.completeSignIn('token-1');
     expect(probe.session.persistencePromptPending).toBe(true);
-    expect(stored(sessionStorage)['/']['https://www.arcgis.com']).toBeDefined();
+    const session = slot(sessionStorage);
+    expect(session).toEqual(expect.objectContaining({ refreshToken: 'refresh-token' }));
 
     act(() => probe.session.persist());
 
     expect(probe.session.persistencePromptPending).toBe(false);
-    expect(stored(localStorage)['/']['https://www.arcgis.com']).toEqual({ appId: 'app-123', userId: 'test-user' });
-    expect(stored(sessionStorage)['/']?.['https://www.arcgis.com']).toBeUndefined();
+    expect(slot(localStorage)).toEqual(session);
+    expect(slot(sessionStorage)).toBeUndefined();
   });
 
   it('dismissPersistencePrompt() clears the prompt and keeps the session tab-only', async () => {
@@ -50,7 +53,7 @@ describe('session persistence', () => {
     act(() => probe.session.dismissPersistencePrompt());
 
     expect(probe.session.persistencePromptPending).toBe(false);
-    expect(stored(sessionStorage)['/']['https://www.arcgis.com']).toBeDefined();
+    expect(slot(sessionStorage)).toBeDefined();
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
@@ -66,43 +69,50 @@ describe('session persistence', () => {
   it('asks again when a fresh tab-only sign-in sits beside an expired persisted session', async () => {
     // e.g. an SSO user persisted weeks ago; that session expired, and the SDK
     // saved their new sign-in to sessionStorage, leaving the old record behind.
-    const expired = { '/': { 'https://www.arcgis.com': { appId: 'app-123', userId: 'old-session' } } };
-    localStorage.setItem(KEY, JSON.stringify(expired));
+    const expired = sessionRecord('app-123', { refreshToken: 'old-refresh-token', expires: Date.now() - 1000 });
+    localStorage.setItem(KEY, JSON.stringify({ '/': { [PORTAL]: expired } }));
     const probe = renderSession();
     await arcgis.settle();
 
     await arcgis.completeSignIn('token-1');
     expect(probe.session.persistencePromptPending).toBe(true);
+    const fresh = slot(sessionStorage);
 
     act(() => probe.session.persist());
 
-    expect(stored(localStorage)['/']['https://www.arcgis.com']).toEqual({ appId: 'app-123', userId: 'test-user' });
+    expect(slot(localStorage)).toEqual(fresh);
   });
 
-  it('owes no choice when the user ticked the portal\'s own "Keep me signed in"', async () => {
+  it('owes no choice when the user ticked the portal\'s own "Keep me signed in" (#8)', async () => {
     const probe = renderSession();
     await arcgis.settle();
 
+    // The SDK saves the real record to localStorage and leaves an empty one
+    // (all null) in sessionStorage.
     await arcgis.completeSignIn('token-1', { keepSignedIn: true });
+    const persisted = slot(localStorage);
 
     expect(probe.session.status).toBe('authenticated');
     expect(probe.session.persistencePromptPending).toBe(false);
+
+    // Even if the host calls persist() anyway, the real session survives.
+    act(() => probe.session.persist());
+    expect(slot(localStorage)).toEqual(persisted);
   });
 
   it("persists into the app's authNamespace without disturbing other apps on the origin", async () => {
-    const otherApp = { '/': { 'https://www.arcgis.com': { appId: 'other-app', userId: 'someone' } } };
+    const otherApp = { '/': { [PORTAL]: sessionRecord('other-app', { userId: 'someone' }) } };
     localStorage.setItem(KEY, JSON.stringify(otherApp));
     const probe = renderSession({ oauthOptions: { authNamespace: '/app-123' } });
     await arcgis.settle();
     await arcgis.completeSignIn('token-1');
     expect(probe.session.persistencePromptPending).toBe(true);
 
+    const session = slot(sessionStorage, '/app-123');
+
     act(() => probe.session.persist());
 
-    expect(stored(localStorage)).toEqual({
-      ...otherApp,
-      '/app-123': { 'https://www.arcgis.com': { appId: 'app-123', userId: 'test-user' } },
-    });
+    expect(stored(localStorage)).toEqual({ ...otherApp, '/app-123': { [PORTAL]: session } });
   });
 
   it('signOut() also drops the persisted session', async () => {
@@ -115,7 +125,7 @@ describe('session persistence', () => {
 
     expect(probe.session.status).toBe('signedOut');
     expect(probe.session.persistencePromptPending).toBe(false);
-    expect(stored(localStorage)['/']['https://www.arcgis.com']).toBeUndefined();
+    expect(slot(localStorage)).toBeUndefined();
   });
 
   it('renders no prompt UI of its own', async () => {
