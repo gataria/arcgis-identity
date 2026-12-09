@@ -1,0 +1,22 @@
+{
+  "name": "Next.js Dev Container with Claude Code",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node",
+  "features": {
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "mounts": [
+    "source=claude-code-config-${devcontainerId},target=/home/node/.claude,type=volume"
+  ],
+  "containerEnv": {
+    "CLAUDE_CONFIG_DIR": "/home/node/.claude"
+  },
+  "customizations": {
+    "zed": {
+      "extensions": ["html", "css", "typescript"]
+    }
+  },
+  "forwardPorts": [3000],
+  "remoteUser": "node",
+  "postCreateCommand": "sudo chown -R node:node /home/node/.claude"
+}
