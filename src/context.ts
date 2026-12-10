@@ -2,9 +2,21 @@ import { type Context, createContext, useContext } from 'react';
 import type { TokenStore } from './tokenStore.js';
 import type { ArcGISIdentityStatus } from './types.js';
 
+/** The session as `useArcgisIdentity()` exposes it: where it is, and the actions that change it. */
 export interface ArcGISIdentitySession {
+  /**
+   * Where the session is. `children` render only in `authenticated`; in every
+   * other status the provider renders the host's `fallback` instead.
+   * See {@link ArcGISIdentityStatus} for each value.
+   */
   status: ArcGISIdentityStatus;
+  /** Why the session is in `error`: what sign-in or `authorize` threw. Unset in every other status. */
   error?: Error;
+  /**
+   * Signs the user out of every portal: destroys all IdentityManager credentials
+   * (OAuth tokens are revoked) and drops any persisted session. The status moves to
+   * `signedOut` and `children` unmount. The same as the standalone `signOut()` export.
+   */
   signOut: () => void;
   /**
    * Refreshes the token for `resourceUrl` (default: the portal) and resolves to it.
@@ -15,12 +27,13 @@ export interface ArcGISIdentitySession {
   /**
    * A Session Persistence choice is owed: the user is authenticated and the session
    * is tab-only (e.g. any SSO sign-in, which has no "Keep me signed in" option).
-   * The host renders (and times) the prompt.
+   * The host renders (and times) the prompt, then answers with `persist()` or
+   * `dismissPersistencePrompt()`; either one clears this flag.
    */
   persistencePromptPending: boolean;
-  /** Keep the session after the tab closes: moves it to localStorage. */
+  /** Keep the session after the tab closes: moves this app's record to localStorage. */
   persist: () => void;
-  /** Keep the session for this tab only. */
+  /** Keep the session for this tab only: it stays in sessionStorage and ends when the tab closes. */
   dismissPersistencePrompt: () => void;
 }
 
