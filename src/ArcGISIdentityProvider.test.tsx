@@ -1,11 +1,11 @@
-import { StrictMode, useEffect } from 'react';
 import { act, render, screen } from '@testing-library/react';
+import { StrictMode, useEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { arcgis } from '../test/arcgis-fake/index.js';
 import {
   ArcGISIdentityProvider,
-  refreshToken,
   type ArcGISIdentityStatus,
+  refreshToken,
   useArcgisIdentity,
   useArcgisToken,
   useArcgisTokenValue,
@@ -84,9 +84,7 @@ describe('ArcGISIdentityProvider', () => {
     );
     await arcgis.settle();
 
-    expect(arcgis.oAuthInfos).toEqual([
-      expect.objectContaining({ appId: 'app-123', popup: true, expiration: 120 }),
-    ]);
+    expect(arcgis.oAuthInfos).toEqual([expect.objectContaining({ appId: 'app-123', popup: true, expiration: 120 })]);
   });
 
   it('signs the user in against a custom portal when none is stored', async () => {
@@ -141,7 +139,13 @@ describe('ArcGISIdentityProvider', () => {
   it('goes to "error" and exposes the error when sign-in fails', async () => {
     const seen: { status: ArcGISIdentityStatus; error?: Error }[] = [];
     render(
-      <ArcGISIdentityProvider appId="app-123" fallback={(state) => (seen.push(state), null)}>
+      <ArcGISIdentityProvider
+        appId="app-123"
+        fallback={(state) => {
+          seen.push(state);
+          return null;
+        }}
+      >
         <p>protected</p>
       </ArcGISIdentityProvider>,
     );

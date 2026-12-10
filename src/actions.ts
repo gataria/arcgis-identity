@@ -1,6 +1,6 @@
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import { forgetPersistedSession } from './persistence.js';
-import { type ArcGISSdk, loadSdk, loadedSdk } from './sdk.js';
+import { type ArcGISSdk, loadedSdk, loadSdk } from './sdk.js';
 
 export const DEFAULT_PORTAL_URL = 'https://www.arcgis.com';
 

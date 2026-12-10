@@ -214,5 +214,6 @@ class FakeIdentityManager {
 }
 
 const identityManager = new FakeIdentityManager();
+
 export type { FakeIdentityManager };
 export default identityManager;

@@ -80,7 +80,7 @@ Releases are published by hand from a maintainer's machine.
    npm publish
    ```
 
-   This typechecks, runs the tests and builds `dist/` first. Any failure stops the publish. The package goes to GitHub Packages (set by `publishConfig`), never to npmjs.org.
+   This runs the Biome lint and format check, typechecks, runs the tests and builds `dist/` first. Any failure stops the publish. The package goes to GitHub Packages (set by `publishConfig`), never to npmjs.org.
 5. Push the version commit and its tag:
 
    ```bash
