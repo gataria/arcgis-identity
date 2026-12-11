@@ -16,7 +16,7 @@ function useSingleProviderWarning() {
     if (mountedProviders > 1) {
       console.warn(
         'Mount only one <ArcGISIdentityProvider> per app: the ArcGIS IdentityManager is a page-wide ' +
-          'singleton, so a second provider shares (and can sign out) the first one\'s session.',
+          "singleton, so a second provider shares (and can sign out) the first one's session.",
       );
     }
     return () => {
@@ -41,7 +41,7 @@ export function ArcGISIdentityProvider({
     // ADR-0003: the ArcGIS IdentityManager needs browser APIs, so this cannot server-render.
     throw new Error(
       '<ArcGISIdentityProvider> must be client-rendered: the ArcGIS IdentityManager needs `window`. ' +
-        "Render it only in the browser (in Next.js: `dynamic(() => import(...), { ssr: false })`).",
+        'Render it only in the browser (in Next.js: `dynamic(() => import(...), { ssr: false })`).',
     );
   }
   useSingleProviderWarning();
@@ -60,6 +60,7 @@ export function ArcGISIdentityProvider({
   // Bumped to sign in again (see `refresh`), which re-runs the gate.
   const [signInAttempt, setSignInAttempt] = useState(0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: signInAttempt is unread on purpose; bumping it is what re-runs sign-in (see `refresh`).
   useEffect(() => {
     // Whether this sign-in still owns the session status. Cleared on unmount and
     // when the session ends, so late results (e.g. a slow `authorize`) are ignored.

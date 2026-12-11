@@ -2,7 +2,42 @@ import { useSyncExternalStore } from 'react';
 import { type ArcGISIdentitySession, SessionContext, TokenContext, useRequiredContext } from './context.js';
 import type { ArcGISTokenRef } from './tokenStore.js';
 
-/** The session: its status, any error, and the actions that change it. */
+/**
+ * The session: where it is, and the actions that change it. Usable in the
+ * provider's `children` and in its `fallback`, so the host can render its own
+ * "connecting", "no access" and "signed out" UI from the same state.
+ *
+ * The returned object:
+ * - `status`: where the session is (`connecting`, `authorizing`, `authenticated`,
+ *   `unauthorized`, `signedOut` or `error`). `children` render only in `authenticated`.
+ * - `error`: what sign-in or `authorize` threw, set only in `error`.
+ * - `signOut()`: signs out of every portal and drops any persisted session.
+ * - `refresh(resourceUrl?)`: refreshes the token for the portal (or `resourceUrl`)
+ *   and resolves to it. In `signedOut`, `error` or `unauthorized` it signs in
+ *   again instead, re-running `authorize`, and resolves to `null`.
+ * - `persistencePromptPending`: the user should be asked whether to stay signed
+ *   in after the tab closes. The host renders the prompt and answers with
+ *   `persist()` (keep the session) or `dismissPersistencePrompt()` (this tab only).
+ *
+ * It does not carry the token: read that with `useArcgisToken()` or
+ * `useArcgisTokenValue()`. The object changes only when `status`, `error` or
+ * `persistencePromptPending` change, never on a token refresh.
+ *
+ * @throws If called outside `<ArcGISIdentityProvider>`.
+ *
+ * @example
+ * function PersistencePrompt() {
+ *   const { persistencePromptPending, persist, dismissPersistencePrompt } = useArcgisIdentity();
+ *   if (!persistencePromptPending) return null;
+ *   return (
+ *     <dialog open>
+ *       Stay signed in on this device?
+ *       <button onClick={persist}>Yes</button>
+ *       <button onClick={dismissPersistencePrompt}>This tab only</button>
+ *     </dialog>
+ *   );
+ * }
+ */
 export function useArcgisIdentity(): ArcGISIdentitySession {
   return useRequiredContext(SessionContext, 'useArcgisIdentity');
 }
@@ -14,12 +49,38 @@ export function useArcgisIdentity(): ArcGISIdentitySession {
  * Inside the provider's `children`, synchronous reads always see a token.
  * A deferred read that outlives sign-out throws rather than returning a
  * stale or empty token.
+ *
+ * @returns A ref whose identity never changes. Read `current` at the moment you
+ * use the token, not once before `await`ing: a read taken early and used
+ * after sign-out would send the old token.
+ * @throws If called outside `<ArcGISIdentityProvider>`. Reading `current`
+ * throws when there is no token (before sign-in completes, or after sign-out).
+ *
+ * @example
+ * function Features({ url }: { url: string }) {
+ *   const tokenRef = useArcgisToken();
+ *   useEffect(() => {
+ *     const controller = new AbortController();
+ *     fetch(`${url}/query?f=json&where=1=1&token=${tokenRef.current}`, { signal: controller.signal });
+ *     return () => controller.abort(); // stop work that would outlive sign-out
+ *   }, [url, tokenRef]);
+ *   ...
+ * }
  */
 export function useArcgisToken(): ArcGISTokenRef {
   return useRequiredContext(TokenContext, 'useArcgisToken').ref;
 }
 
-/** The token as a value: opt in to re-rendering on every token change. */
+/**
+ * The token as a value: opt in to re-rendering on every token change. Use it
+ * only where a component must render the token itself (e.g. pass it as a prop
+ * to something that cannot read a ref); prefer `useArcgisToken()` elsewhere,
+ * since every refresh re-renders the caller.
+ *
+ * @returns The current token, or `null` when there is none (before sign-in
+ * completes, or after sign-out). Never throws on a missing token.
+ * @throws If called outside `<ArcGISIdentityProvider>`.
+ */
 export function useArcgisTokenValue(): string | null {
   const store = useRequiredContext(TokenContext, 'useArcgisTokenValue');
   return useSyncExternalStore(store.subscribe, store.get, store.get);

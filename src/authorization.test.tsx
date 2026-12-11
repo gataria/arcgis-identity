@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { arcgis } from '../test/arcgis-fake/index.js';
-import { ArcGISIdentityProvider, type ArcGISIdentityFallbackState, useArcgisIdentity } from './index.js';
+import { type ArcGISIdentityFallbackState, ArcGISIdentityProvider, useArcgisIdentity } from './index.js';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

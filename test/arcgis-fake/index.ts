@@ -11,6 +11,16 @@ export { sessionRecord } from './IdentityManager.js';
 async function settle() {
   // Let promise chains inside the provider (including the SDK's first dynamic
   // import) run, inside act() so React commits.
+  //
+  // Each setTimeout(0) is one event-loop turn: every pending promise
+  // continuation runs before it fires. 10 turns is a safety margin, not a
+  // measured count; it covers today's sign-in chain (import, getCredential,
+  // refreshToken, authorize) with room to spare. If the chain grows and tests
+  // start failing or flaking after a provider change, suspect this first.
+  //
+  // A fixed budget rather than waitFor() on purpose: tests also assert that
+  // something did NOT happen (still `connecting`, no extra render), which
+  // waitFor() would pass vacuously.
   await act(async () => {
     for (let tick = 0; tick < 10; tick += 1) {
       await new Promise((resolve) => setTimeout(resolve, 0));

@@ -1,7 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-const fake = (file: string) =>
-  decodeURIComponent(new URL(`./test/arcgis-fake/${file}`, import.meta.url).pathname);
+const fake = (file: string) => decodeURIComponent(new URL(`./test/arcgis-fake/${file}`, import.meta.url).pathname);
 
 export default defineConfig({
   test: {

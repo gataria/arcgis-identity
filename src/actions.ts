@@ -1,13 +1,13 @@
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import { forgetPersistedSession } from './persistence.js';
-import { type ArcGISSdk, loadSdk, loadedSdk } from './sdk.js';
+import { type ArcGISSdk, loadedSdk, loadSdk } from './sdk.js';
 
 export const DEFAULT_PORTAL_URL = 'https://www.arcgis.com';
 
 /**
  * The credential is requested against the portal's `/sharing` endpoint.
  * Requesting it against the bare portal URL appears to work (sign-in succeeds
- * and a token is issued) but feature servers federated with the portal then
+ * and a token is issued) but ArcGIS servers federated with the portal then
  * reject that token. It fails quietly, so always go through this function.
  */
 export function sharingUrlOf(portalUrl: string): string {

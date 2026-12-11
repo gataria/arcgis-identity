@@ -1,0 +1,78 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!dist", "!.claude"] },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "jsxQuoteStyle": "double",
+      "semicolons": "always",
+      "trailingCommas": "all"
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noComponentHookFactories": "off"
+          }
+        }
+      }
+    }
+  ],
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "performance": {
+        "noNamespaceImport": "error"
+      },
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "react": {
+                "message": "React 19+ only. The peer range includes React 18 (see README); use an API both versions export.",
+                "importNames": [
+                  "Activity",
+                  "ViewTransition",
+                  "addTransitionType",
+                  "cache",
+                  "cacheSignal",
+                  "captureOwnerStack",
+                  "unstable_useCacheRefresh",
+                  "use",
+                  "useActionState",
+                  "useEffectEvent",
+                  "useOptimistic"
+                ]
+              },
+              "react-dom": {
+                "message": "React DOM 19+ only. The peer range includes React 18 (see README); use an API both versions export.",
+                "importNames": [
+                  "preconnect",
+                  "prefetchDNS",
+                  "preinit",
+                  "preinitModule",
+                  "preload",
+                  "preloadModule",
+                  "requestFormReset",
+                  "useFormState",
+                  "useFormStatus"
+                ]
+              },
+              "react-dom/static": "React DOM 19+ only. The peer range includes React 18 (see README)."
+            }
+          }
+        }
+      }
+    }
+  }
+}

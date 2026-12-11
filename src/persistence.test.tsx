@@ -1,7 +1,12 @@
 import { act, render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { arcgis, sessionRecord } from '../test/arcgis-fake/index.js';
-import { type ArcGISIdentitySession, ArcGISIdentityProvider, type ArcGISIdentityProviderProps, useArcgisIdentity } from './index.js';
+import {
+  ArcGISIdentityProvider,
+  type ArcGISIdentityProviderProps,
+  type ArcGISIdentitySession,
+  useArcgisIdentity,
+} from './index.js';
 
 const KEY = 'esriJSAPIOAuth';
 const PORTAL = 'https://www.arcgis.com';
