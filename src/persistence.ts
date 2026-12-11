@@ -10,11 +10,26 @@ import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
  *
  * Like the SDK, this module only ever touches its own app's slot, merging into
  * whatever else the entry holds.
+ *
+ * The key is the SDK's own, hard-coded in its OAuthCredential.js, not public API.
+ * Re-check it when bumping @arcgis/core: if the SDK renames it, persistence
+ * stops working without any error.
  */
 const STORAGE_KEY = 'esriJSAPIOAuth';
 
 type SessionRecords = Record<string, Record<string, unknown> | undefined>;
 
+/**
+ * The shared entry, or `{}` if it is missing, isn't valid JSON, or isn't an
+ * object. It never throws, so an entry corrupted by another app on the origin
+ * or by hand can't break sign-in.
+ *
+ * When debugging: a corrupt entry looks exactly like "no session stored". The
+ * persistence prompt is not owed, and if localStorage's entry is the corrupt
+ * one, `persistSession` rewrites it from `{}`, dropping its contents (including
+ * any other app's records in it). Inspect the raw `esriJSAPIOAuth`
+ * value in devtools before trusting what these functions report.
+ */
 function readRecords(storage: Storage): SessionRecords {
   try {
     const parsed: unknown = JSON.parse(storage.getItem(STORAGE_KEY) ?? '{}');
@@ -51,6 +66,10 @@ function slotOf(info: OAuthInfo) {
  * expired. A record can exist without holding one: the SDK leaves expired
  * records behind, and an all-`null` one in sessionStorage after a sign-in
  * that saved the real record to localStorage.
+ *
+ * This mirrors an SDK internal, not public API. Re-check it against
+ * OAuthCredential.isValid when bumping @arcgis/core: the SDK fake copies
+ * today's record shape, so the tests would not catch a change.
  */
 function holdsSession(record: unknown): boolean {
   if (!record || typeof record !== 'object') return false;
@@ -80,6 +99,8 @@ export function persistSession(info: OAuthInfo): void {
   // Never move a record that holds no session: it could overwrite a real one.
   if (!holdsSession(record)) return;
 
+  // Write the copy before deleting the original: if anything fails in between,
+  // the record is left in both storages rather than in neither.
   const persistedRecords = readRecords(localStorage);
   slot.set(persistedRecords, record);
   writeRecords(localStorage, persistedRecords);
