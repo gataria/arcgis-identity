@@ -3,6 +3,7 @@
  * user; assertions then look only at what a consumer of the module observes.
  */
 import { act } from '@testing-library/react';
+import { vi } from 'vitest';
 import esriConfig from './config.js';
 import identityManager, { type FakeCredential } from './IdentityManager.js';
 
@@ -45,6 +46,19 @@ export const arcgis = {
     identityManager.storedToken = token;
     identityManager.storedIn = persisted ? localStorage : sessionStorage;
     identityManager.storedTokenRefreshesTo = refreshesTo;
+  },
+
+  /**
+   * The next dynamic import of the SDK fails, as when a code chunk doesn't
+   * download on a bad network; a later import succeeds. Not SDK behaviour but
+   * the bundler's: a failed `import()` rejects, and the next one fetches again.
+   * Only `config.js` fails, so `Promise.all` in the loader rejects all the same.
+   */
+  failNextImport(error: Error) {
+    vi.doMock('@arcgis/core/config.js', () => {
+      vi.doUnmock('@arcgis/core/config.js');
+      throw error;
+    });
   },
 
   /** The next refresh of the stored session's credential fails. */
