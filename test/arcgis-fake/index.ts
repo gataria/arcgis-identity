@@ -29,8 +29,17 @@ async function settle() {
   });
 }
 
+// The SDK modules vitest.config.ts aliases to this fake.
+const SDK_MODULES = [
+  '@arcgis/core/identity/IdentityManager.js',
+  '@arcgis/core/identity/OAuthInfo.js',
+  '@arcgis/core/config.js',
+] as const;
+
 export const arcgis = {
   reset() {
+    // A failNextImport() that no test imported after must not leak into the next test.
+    for (const module of SDK_MODULES) vi.doUnmock(module);
     identityManager.reset();
     esriConfig.portalUrl = 'https://www.arcgis.com';
   },
@@ -49,16 +58,26 @@ export const arcgis = {
   },
 
   /**
-   * The next dynamic import of the SDK fails, as when a code chunk doesn't
-   * download on a bad network; a later import succeeds. Not SDK behaviour but
-   * the bundler's: a failed `import()` rejects, and the next one fetches again.
-   * Only `config.js` fails, so `Promise.all` in the loader rejects all the same.
+   * The next dynamic import of each SDK module fails, as when a code chunk
+   * doesn't download on a bad network; a later import succeeds. Not SDK
+   * behaviour but the browser's or the bundler's, and only where the failure
+   * isn't kept:
+   * - webpack's chunk loader forgets a failed chunk, so the next import loads
+   *   it again (`loadingEnded` in webpack's `lib/web/JsonpChunkLoadingRuntimeModule.js`
+   *   sets the chunk's `installedChunks` entry back to `undefined`).
+   * - Native `import()`, as Vite's builds use: the HTML spec removes a failed
+   *   fetch from the module map so a later import fetches again (whatwg/html
+   *   #10327, merged 2026-07-15). Browsers that predate that change keep the
+   *   failure until the page reloads; which versions ship it is unverified
+   *   (#15). A module that fails to evaluate stays failed in every browser.
    */
   failNextImport(error: Error) {
-    vi.doMock('@arcgis/core/config.js', () => {
-      vi.doUnmock('@arcgis/core/config.js');
-      throw error;
-    });
+    for (const module of SDK_MODULES) {
+      vi.doMock(module, () => {
+        vi.doUnmock(module);
+        throw error;
+      });
+    }
   },
 
   /** The next refresh of the stored session's credential fails. */
