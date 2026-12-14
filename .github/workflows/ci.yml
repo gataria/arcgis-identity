@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check, typecheck, test (React 19)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Keep these three steps in sync with `prepublishOnly` in package.json,
+      # which runs the same checks before a release (see README, "Continuous
+      # integration"). Separate steps, not one shared script, so a failure
+      # shows which check failed in its own log.
+      - run: npm run check
+      - run: npm run typecheck
+      - run: npm test
+
+  test-react-18:
+    # The peer range allows React 18, but the dev dependencies pin 19. Swap in
+    # 18 for the test run only: the types stay on 19, so no typecheck here.
+    name: Test (React 18)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save react@18 react-dom@18
+      # Prove the swap took: npm ci alone would leave 19 in place.
+      - run: node -p "'react ' + require('react/package.json').version + ', react-dom ' + require('react-dom/package.json').version"
+      - run: npm test

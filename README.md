@@ -6,7 +6,7 @@ Headless React provider and hooks for signing a browser user in to an ArcGIS Onl
 > This package started as an experiment in AI agent-assisted development with Claude. I am working in good faith to make this package workable for production environments, including by incorporating my own human review; however, I provide no warranty or guarantees here.
 
 > [!WARNING]
-> This package has only been tested with `@arcgis/core` 5.2, `react` 19.3 and `react-dom` 19.3. Its peer dependency ranges also allow `@arcgis/core` 4.30+ and React 18, because it uses only APIs those versions provide (the ArcGIS core identity APIs, not the ArcGIS web components). Those combinations are untested: use them at your own risk.
+> This package has only been tested with `@arcgis/core` 5.2, and with `react`/`react-dom` 19.3 and 18.3 (CI runs the test suite on both). Its peer dependency range also allows `@arcgis/core` 4.30+, because it uses only APIs those versions provide (the ArcGIS core identity APIs, not the ArcGIS web components). That combination is untested: use it at your own risk.
 
 <!-- TODO: overview and usage. -->
 
@@ -40,6 +40,26 @@ The package is published privately to GitHub Packages, so installing it needs a 
    npm install @gataria/arcgis-identity
    npm install @arcgis/core react react-dom   # if not already installed
    ```
+
+## Developing
+
+```bash
+npm ci
+npm run check       # Biome: lint and format check (npm run format fixes formatting)
+npm run typecheck   # tsc, no output
+npm test            # Vitest, once (npm run test:watch to re-run on change)
+```
+
+The tests run against a fake of the ArcGIS SDK in `test/arcgis-fake/`, never a real portal.
+
+### Continuous integration
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`:
+
+- **Check, typecheck, test (React 19):** `npm run check`, `npm run typecheck` and `npm test`, as separate steps.
+- **Test (React 18):** `npm test` with `react` and `react-dom` 18 installed in place of the 19 in the dev dependencies. It skips typecheck because the React types stay on 19.
+
+`prepublishOnly` in `package.json` runs the same three checks before a release (see [Publishing](#publishing)). **Keep the two in sync:** a check added to, removed from or changed in one belongs in the other. They are kept as separate CI steps, not one script both call, so that a failure shows which check failed in its own log.
 
 ## Publishing
 
