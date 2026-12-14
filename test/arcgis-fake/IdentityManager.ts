@@ -11,6 +11,8 @@
  *   signs the user in.
  * - A `Credential` emits `token-change` (no payload: read `credential.token`)
  *   and `destroy`; `destroyCredentials()` destroys every credential.
+ *   Destroying a credential sets its `token` to `null` (not `''`, though the
+ *   SDK types it `string`) and emits `token-change` before `destroy`.
  * - Sign-in saves a record to the `esriJSAPIOAuth` storage entry at
  *   `[authNamespace][portalUrl]`, in the SDK's order: an in-progress record
  *   (all `null` once the PKCE values are spent) goes to sessionStorage; the
@@ -29,7 +31,7 @@ export class FakeCredential {
   nextRefreshError: Error | null = null;
 
   constructor(
-    public token: string,
+    public token: string | null,
     public server: string,
     public userId = 'test-user',
   ) {}
@@ -61,8 +63,12 @@ export class FakeCredential {
     return Promise.resolve();
   }
 
+  // From @arcgis/core identity/Credential.js, Credential.destroy(): it nulls the
+  // token (despite the `token: string` typing), then emits `token-change`, then
+  // `destroy`.
   destroy() {
-    this.token = '';
+    this.token = null;
+    this.emit('token-change');
     this.emit('destroy');
   }
 }

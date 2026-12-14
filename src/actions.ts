@@ -34,8 +34,10 @@ export function setActivePortal(portal: ActivePortal): void {
  * A mounted provider observes the credential's `destroy` and moves to `signedOut`.
  */
 export function signOut(): void {
-  const { oAuthInfo } = activePortal;
   const destroy = ({ identityManager }: ArcGISSdk) => {
+    // Read when destroy runs, not when signOut() is called: if the SDK is still
+    // loading, the provider registers its OAuthInfo before this runs (#10).
+    const { oAuthInfo } = activePortal;
     identityManager.destroyCredentials();
     if (oAuthInfo) forgetPersistedSession(oAuthInfo);
   };

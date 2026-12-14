@@ -5,13 +5,10 @@ import { expect, it } from 'vitest';
 import { arcgis } from '../test/arcgis-fake/index.js';
 import { ArcGISIdentityProvider, signOut } from './index.js';
 
-// Known bug (fails today): destroy lands after getCredential resolves but before
-// the provider attaches its `destroy` listener, so the provider goes on to
-// `authenticated` with the destroyed credential's token (''). Fix ideas: end the
-// session if the credential has no token after getCredential; treat '' as no
-// token in the store; read activePortal inside signOut's `destroy`, not before.
-// Flip `it.fails` to `it` with the fix.
-it.fails('signOut() while the provider is still loading the SDK ends the session', async () => {
+// #10: signOut's destroy lands after getCredential resolves but before the
+// provider attaches its `destroy` listener, so only the provider's own check
+// that the credential still holds a token can see it.
+it('signOut() while the provider is still loading the SDK ends the session', async () => {
   arcgis.hasStoredSession('token-1', { persisted: true });
   render(
     <ArcGISIdentityProvider appId="app-123" fallback={({ status }) => <p>{status}</p>}>
@@ -25,5 +22,7 @@ it.fails('signOut() while the provider is still loading the SDK ends the session
 
   expect(screen.queryByText('protected')).toBeNull();
   expect(screen.getByText('signedOut')).toBeTruthy();
+  // The SDK deletes this record itself (it restored the session from here), so
+  // this does not test that signOut() reads the active portal late; see #15.
   expect(localStorage.getItem('esriJSAPIOAuth') ?? '').not.toContain('app-123');
 });
