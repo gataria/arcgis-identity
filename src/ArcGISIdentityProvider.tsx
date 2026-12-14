@@ -137,7 +137,8 @@ export function ArcGISIdentityProvider({
       identityManager.registerOAuthInfos([oAuthInfo]);
       const owedSignOut = endOwedSignOut(sdk, sharingUrl);
       if (owedSignOut) {
-        // A destroyed credential: the `.then` below sees its token is gone.
+        // A credential here was restored and destroyed: the `.then` below sees
+        // its token is gone. `null`: no session was stored, so sign in as usual.
         const ended = await owedSignOut;
         if (ended || !live) return ended;
       }

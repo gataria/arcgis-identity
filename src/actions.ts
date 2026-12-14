@@ -72,13 +72,18 @@ export function endOwedSignOut({ identityManager }: ArcGISSdk, sharingUrl: strin
   if (!signOutOwed) return null;
   signOutOwed = false;
   // checkSignInStatus never starts sign-in: it rejects if no session is stored.
-  return identityManager.checkSignInStatus(sharingUrl).then(
-    (restored) => {
-      signOut();
-      return restored;
-    },
-    () => null,
-  );
+  // It can also reject after restoring one: it then checks the token with the
+  // portal, and an HTTP 400 there rejects without destroying the credential
+  // (checkAppAccess in @arcgis/core identity/IdentityManagerBase.js). So ask
+  // whether a credential was restored, whatever the outcome.
+  const settled = () => {
+    const restored = identityManager.findCredential(sharingUrl) ?? null;
+    // Not re-checked whether the caller still owns the session: the user asked
+    // to sign out of the page, so it ends even if that sign-in was cleaned up.
+    if (restored) signOut();
+    return restored;
+  };
+  return identityManager.checkSignInStatus(sharingUrl).then(settled, settled);
 }
 
 /**
