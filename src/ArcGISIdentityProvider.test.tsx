@@ -189,7 +189,7 @@ describe('ArcGISIdentityProvider', () => {
 
   // `appId` rather than `portalUrl`: once a portal credential exists, the fake
   // treats a second portal URL as a federated server and issues it a token silently.
-  it('signs in again, and re-runs the gate, when appId changes after mount', async () => {
+  it('restarts sign-in with the new appId, and re-runs the gate, when appId changes after mount', async () => {
     arcgis.hasStoredSession('token-1');
     const authorize = vi.fn(async () => true);
     const { rerender } = render(
@@ -209,7 +209,10 @@ describe('ArcGISIdentityProvider', () => {
 
     expect(arcgis.oAuthInfos).toEqual([expect.objectContaining({ appId: 'app-456' })]);
     expect(arcgis.requestedUrls).toEqual(['https://www.arcgis.com/sharing', 'https://www.arcgis.com/sharing']);
+    // The IdentityManager still holds a credential for the portal, so the
+    // restart gets it back: same token, nothing issued to the new appId.
     expect(authorize).toHaveBeenCalledTimes(2);
+    expect(authorize).toHaveBeenNthCalledWith(2, 'token-1');
     expect(screen.getByText('protected')).toBeTruthy();
   });
 });
