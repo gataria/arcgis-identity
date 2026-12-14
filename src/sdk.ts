@@ -16,8 +16,14 @@ export interface ArcGISSdk {
 let loading: Promise<ArcGISSdk> | null = null;
 let loaded: ArcGISSdk | null = null;
 
+/**
+ * Loads the SDK once: concurrent calls share the import in flight. A failed
+ * import (e.g. a chunk that didn't download) is not kept, so the next call,
+ * such as `refresh()` from `error`, imports again (#13).
+ */
 export function loadSdk(): Promise<ArcGISSdk> {
-  loading ??= Promise.all([
+  if (loading) return loading;
+  const attempt = Promise.all([
     import('@arcgis/core/identity/IdentityManager.js'),
     import('@arcgis/core/identity/OAuthInfo.js'),
     import('@arcgis/core/config.js'),
@@ -29,7 +35,12 @@ export function loadSdk(): Promise<ArcGISSdk> {
     };
     return loaded;
   });
-  return loading;
+  // Callers still see the rejection: this only forgets the attempt.
+  attempt.catch(() => {
+    if (loading === attempt) loading = null;
+  });
+  loading = attempt;
+  return attempt;
 }
 
 /** The SDK if it has already loaded, for actions that must stay synchronous. */
