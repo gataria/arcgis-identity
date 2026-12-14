@@ -20,8 +20,9 @@ jobs:
           cache: npm
       - run: npm ci
       # Keep these three steps in sync with `prepublishOnly` in package.json,
-      # which runs the same gates before a release. (JSON can't hold a comment,
-      # so the note lives only here.)
+      # which runs the same checks before a release (see README, "Continuous
+      # integration"). Separate steps, not one shared script, so a failure
+      # shows which check failed in its own log.
       - run: npm run check
       - run: npm run typecheck
       - run: npm test
