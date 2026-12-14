@@ -6,7 +6,7 @@ Headless React provider and hooks for signing a browser user in to an ArcGIS Onl
 > This package started as an experiment in AI agent-assisted development with Claude. I am working in good faith to make this package workable for production environments, including by incorporating my own human review; however, I provide no warranty or guarantees here.
 
 > [!WARNING]
-> This package has only been tested with `@arcgis/core` 5.2, and with `react`/`react-dom` 19.3 and 18.3 (CI runs the test suite on both). Its peer dependency range also allows `@arcgis/core` 4.30+, because it uses only APIs those versions provide (the ArcGIS core identity APIs, not the ArcGIS web components). That combination is untested: use it at your own risk.
+> This package has only been tested with `@arcgis/core` 5.2, and with `react`/`react-dom` 19.3 and 18.3 (CI runs the test suite on both). Its peer dependency range also allows `@arcgis/core` 4.30+, because it uses only APIs those versions provide (the ArcGIS core identity APIs, not the ArcGIS web components). That combination is untested: use it at your own risk. One part has been checked: the SDK internals that Session Persistence relies on (see [Releasing a version](#releasing-a-version), step 2) are the same in `@arcgis/core` 4.30.0 as in 5.2.11.
 
 <!-- TODO: overview and usage. -->
 
@@ -81,35 +81,43 @@ Releases are published by hand from a maintainer's machine.
    npm ci
    ```
 
-2. Optionally, preview what would be published (this uploads nothing):
+2. If `@arcgis/core` changed since the last release (the dev dependency or the peer range), re-check the SDK internals that Session Persistence relies on, against `identity/OAuthCredential.js` in the new version of the SDK (all three are near the top of the minified file):
+   - the storage key `esriJSAPIOAuth`: `STORAGE_KEY` in both `src/persistence.ts` and the SDK fake, `test/arcgis-fake/IdentityManager.ts`;
+   - the rule for whether a stored record holds a session: `holdsSession` in `src/persistence.ts` follows `OAuthCredential.isValid`, except that it does not require the token to outlast `OAuthInfo.minTimeUntilExpiration`;
+   - the record shape that `OAuthCredential.save()` writes: if it changed, update the SDK fake's `SessionRecord` to match.
+
+   None of these is public API, so if the SDK changes any of them, persistence breaks with no error, and the tests won't catch it, because the fake copies today's key and record shape.
+
+   If the peer range's floor changed, check the new floor too, and update the warning at the top of this README.
+3. Optionally, preview what would be published (this uploads nothing):
 
    ```bash
    npm publish --dry-run
    ```
 
-3. Bump the version. This commits the new version and tags it `vX.Y.Z`:
+4. Bump the version. This commits the new version and tags it `vX.Y.Z`:
 
    ```bash
    npm version 0.1.0   # the first release; afterwards: npm version patch | minor | major
    ```
 
    While the version is `0.x`, a `minor` bump may contain breaking changes.
-4. Publish:
+5. Publish:
 
    ```bash
    npm publish
    ```
 
    This runs the Biome lint and format check, typechecks, runs the tests and builds `dist/` first. Any failure stops the publish. The package goes to GitHub Packages (set by `publishConfig`), never to npmjs.org.
-5. Push the version commit and its tag:
+6. Push the version commit and its tag:
 
    ```bash
    git push --follow-tags
    ```
 
-6. Check the release on the repository's **Packages** page on GitHub. A newly published package is **private**. Change its visibility and access under the package's settings.
+7. Check the release on the repository's **Packages** page on GitHub. A newly published package is **private**. Change its visibility and access under the package's settings.
 
-If `npm publish` fails after step 3, fix the problem and run `npm publish` again without bumping the version. To abandon the release instead, delete the tag and the version commit before pushing anything:
+If `npm publish` fails after step 4, fix the problem and run `npm publish` again without bumping the version. To abandon the release instead, delete the tag and the version commit before pushing anything:
 
 ```bash
 git tag -d vX.Y.Z
