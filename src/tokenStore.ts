@@ -21,8 +21,11 @@ export function createTokenStore(): TokenStore {
   return {
     get: () => token,
     set(next) {
-      if (next === token) return;
-      token = next;
+      // '' is no token either: the SDK types a credential's token as a string
+      // even when it holds none (#10).
+      const nextToken = next || null;
+      if (nextToken === token) return;
+      token = nextToken;
       for (const listener of [...listeners]) listener();
     },
     subscribe(listener) {

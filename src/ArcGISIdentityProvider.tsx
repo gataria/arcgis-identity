@@ -128,6 +128,13 @@ export function ArcGISIdentityProvider({
           }),
           credential.on('destroy', endSession),
         );
+        // #10: the credential may have been destroyed (e.g. by signOut()) before
+        // the listeners above were attached, so nothing observed it. A
+        // credential without a token is a session that has already ended.
+        if (!credential.token) {
+          endSession();
+          return;
+        }
         tokenStore.set(credential.token);
         return authorizeSession(credential.token);
       })
