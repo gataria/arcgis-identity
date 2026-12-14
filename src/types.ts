@@ -8,7 +8,11 @@ import type { ReactNode } from 'react';
  * - `authenticated`: authentication (and authorization, if any) passed; `children` render.
  * - `unauthorized`: the host's `authorize` policy resolved `false`.
  * - `signedOut`: the credential was destroyed or lost its token.
- * - `error`: credential acquisition or `authorize` threw.
+ * - `error`: credential acquisition or `authorize` threw, or the SDK failed to
+ *   load (e.g. on a bad network). If the SDK still fails to load, a sign-out
+ *   from here can be lost, and the user stays signed in. Offer `refresh()`
+ *   (e.g. a "Try again" button): it loads the SDK again, and if a sign-out
+ *   was waiting, completes it (see `signOut()`).
  */
 export type ArcGISIdentityStatus =
   | 'connecting'

@@ -15,7 +15,8 @@ export interface ArcGISIdentitySession {
   /**
    * Signs the user out of every portal: destroys all IdentityManager credentials
    * (OAuth tokens are revoked) and drops any persisted session. The status moves to
-   * `signedOut` and `children` unmount. The same as the standalone `signOut()` export.
+   * `signedOut` and `children` unmount. The same as the standalone `signOut()` export,
+   * whose comment says what happens if the SDK fails to load first.
    */
   signOut: () => void;
   /**

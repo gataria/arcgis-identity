@@ -33,6 +33,22 @@ export function setActivePortal(portal: ActivePortal): void {
  * Signs the user out of every portal by destroying all IdentityManager
  * credentials (OAuth tokens are revoked) and dropping any persisted session.
  * A mounted provider observes the credential's `destroy` and moves to `signedOut`.
+ *
+ * Once the provider has loaded the SDK, which it must before `children`
+ * render, `signOut()` runs at once and cannot be lost. A sign-out button in
+ * the signed-in app is always safe to trigger.
+ *
+ * If `signOut()` is called before the SDK has ever loaded in the page, it must
+ * load the SDK first. That can happen before the provider mounts (e.g. on a
+ * `/logout` route), while the provider is `connecting`, or in `error` if the
+ * SDK fails to load. If that load fails, the provider finishes the sign-out
+ * the next time it signs in: when it mounts, or when `refresh()` is called
+ * from `error`.
+ *
+ * Signing out cleanly needs the SDK (`destroyCredentials` revokes the tokens),
+ * so if the SDK cannot be loaded, the sign-out can fail and the user stays
+ * signed in (#22). On the error screen, offer refresh() (e.g. a "Try again" button):
+ * it loads the SDK again, and if a sign-out was waiting, completes it.
  */
 export function signOut(): void {
   const destroy = ({ identityManager }: ArcGISSdk) => {
