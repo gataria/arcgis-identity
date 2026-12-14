@@ -37,6 +37,8 @@ export interface ArcGISIdentityProviderProps {
    * The host's authorization policy (e.g. portal-group membership), run once each
    * time the user authenticates, not on token refreshes. `children` render only
    * if it resolves `true`; `false` gives `unauthorized`, throwing gives `error`.
+   * A changed policy runs from the next authentication: it does not re-check
+   * the current session. To apply it at once, remount the provider with a new `key`.
    */
   authorize?: (token: string) => Promise<boolean>;
   /** Rendered instead of `children` whenever the session is not `authenticated`. */

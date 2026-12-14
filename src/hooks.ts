@@ -20,8 +20,8 @@ import type { ArcGISTokenRef } from './tokenStore.js';
  *   `persist()` (keep the session) or `dismissPersistencePrompt()` (this tab only).
  *
  * It does not carry the token: read that with `useArcgisToken()` or
- * `useArcgisTokenValue()`. The object changes only when `status`, `error` or
- * `persistencePromptPending` change, never on a token refresh.
+ * `useArcgisTokenValue()`. The object is memoized on `status`, `error`,
+ * `persistencePromptPending` and the portal; the token is not among them.
  *
  * @throws If called outside `<ArcGISIdentityProvider>`.
  *

@@ -29,6 +29,27 @@ function toError(cause: unknown): Error {
   return cause instanceof Error ? cause : new Error(String(cause));
 }
 
+/**
+ * Signs the user in to an ArcGIS portal, runs the host's `authorize` policy,
+ * and renders `children` only once both pass (`fallback` until then). Mount
+ * one per app: the ArcGIS IdentityManager is page-wide.
+ *
+ * Props are expected to stay stable. If they change after mount:
+ * - `appId` or `portalUrl`: sign-in restarts against the new value, and
+ *   `authorize` runs again.
+ * - `oauthOptions` and `authorize`: kept for the next sign-in; the current
+ *   session is not re-checked.
+ *
+ * To apply a change at once, give the provider a new React `key`: it remounts,
+ * signing in and running `authorize` again. `children` unmount and `fallback`
+ * shows `connecting` meanwhile; a stored session is reused, so the user is
+ * not normally sent back through the portal's sign-in page.
+ *
+ * @example
+ * <ArcGISIdentityProvider key={policyVersion} appId="..." authorize={policy} fallback={Fallback}>
+ *   <App />
+ * </ArcGISIdentityProvider>
+ */
 export function ArcGISIdentityProvider({
   appId,
   portalUrl = DEFAULT_PORTAL_URL,

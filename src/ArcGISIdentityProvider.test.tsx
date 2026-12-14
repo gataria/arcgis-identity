@@ -186,6 +186,32 @@ describe('ArcGISIdentityProvider', () => {
 
     expect(screen.getByTestId('fallback').textContent).toBe('signedOut');
   });
+
+  // `appId` rather than `portalUrl`: once a portal credential exists, the fake
+  // treats a second portal URL as a federated server and issues it a token silently.
+  it('signs in again, and re-runs the gate, when appId changes after mount', async () => {
+    arcgis.hasStoredSession('token-1');
+    const authorize = vi.fn(async () => true);
+    const { rerender } = render(
+      <ArcGISIdentityProvider appId="app-123" authorize={authorize} fallback={fallback}>
+        <p>protected</p>
+      </ArcGISIdentityProvider>,
+    );
+    await arcgis.settle();
+    expect(screen.getByText('protected')).toBeTruthy();
+
+    rerender(
+      <ArcGISIdentityProvider appId="app-456" authorize={authorize} fallback={fallback}>
+        <p>protected</p>
+      </ArcGISIdentityProvider>,
+    );
+    await arcgis.settle();
+
+    expect(arcgis.oAuthInfos).toEqual([expect.objectContaining({ appId: 'app-456' })]);
+    expect(arcgis.requestedUrls).toEqual(['https://www.arcgis.com/sharing', 'https://www.arcgis.com/sharing']);
+    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('protected')).toBeTruthy();
+  });
 });
 
 describe('useArcgisIdentity', () => {
