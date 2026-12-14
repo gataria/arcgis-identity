@@ -1,6 +1,6 @@
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_PORTAL_URL, refreshToken, setActivePortal, sharingUrlOf, signOut } from './actions.js';
+import { DEFAULT_PORTAL_URL, endOwedSignOut, refreshToken, setActivePortal, sharingUrlOf, signOut } from './actions.js';
 import { type ArcGISIdentitySession, SessionContext, TokenContext } from './context.js';
 import { isTabOnly, persistSession } from './persistence.js';
 import { loadSdk } from './sdk.js';
@@ -119,7 +119,8 @@ export function ArcGISIdentityProvider({
     };
 
     const signIn = async () => {
-      const { identityManager, OAuthInfo, esriConfig } = await loadSdk();
+      const sdk = await loadSdk();
+      const { identityManager, OAuthInfo, esriConfig } = sdk;
       if (!live) return;
       // Portal items (e.g. web maps in <arcgis-map>) load from esriConfig's portal.
       esriConfig.portalUrl = portalUrl;
@@ -134,6 +135,12 @@ export function ArcGISIdentityProvider({
       oAuthInfoRef.current = oAuthInfo;
       setActivePortal({ sharingUrl, oAuthInfo });
       identityManager.registerOAuthInfos([oAuthInfo]);
+      const owedSignOut = endOwedSignOut(sdk, sharingUrl);
+      if (owedSignOut) {
+        // A destroyed credential: the `.then` below sees its token is gone.
+        const ended = await owedSignOut;
+        if (ended || !live) return ended;
+      }
       // Reuses a stored session if there is one, else starts interactive sign-in.
       const credential = await identityManager.getCredential(sharingUrl);
       // A stored session's token may have expired: refresh it before the gate

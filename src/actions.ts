@@ -1,3 +1,4 @@
+import type Credential from '@arcgis/core/identity/Credential.js';
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import { forgetPersistedSession } from './persistence.js';
 import { type ArcGISSdk, loadedSdk, loadSdk } from './sdk.js';
@@ -41,10 +42,43 @@ export function signOut(): void {
     identityManager.destroyCredentials();
     if (oAuthInfo) forgetPersistedSession(oAuthInfo);
   };
+  signOutOwed = false;
   // Synchronous once a provider has loaded the SDK, so the gate shuts at once.
   const sdk = loadedSdk();
   if (sdk) destroy(sdk);
-  else void loadSdk().then(destroy);
+  else {
+    loadSdk().then(destroy, () => {
+      // #22: since #13 a later load imports the SDK again, and would restore
+      // the stored session this call asked to end. The next sign-in ends it.
+      signOutOwed = true;
+    });
+  }
+}
+
+// Set when signOut() could not load the SDK; cleared by the next signOut().
+let signOutOwed = false;
+
+/**
+ * Ends a stored session that a signOut() whose SDK import failed (#22) asked
+ * to end, for sign-in to call once the SDK has loaded and `oAuthInfo` is
+ * registered. Returns `null` at once if no sign-out is owed: sign-in must then
+ * not await, or a signOut() queued behind the same import lands before sign-in
+ * restores the session, not after (#10). Otherwise resolves to the restored,
+ * now destroyed, credential (its token is gone), or to `null` if no session was
+ * stored, and sign-in goes on as usual. Only a stored session is ended: a
+ * sign-in the user completes afterwards is not.
+ */
+export function endOwedSignOut({ identityManager }: ArcGISSdk, sharingUrl: string): Promise<Credential | null> | null {
+  if (!signOutOwed) return null;
+  signOutOwed = false;
+  // checkSignInStatus never starts sign-in: it rejects if no session is stored.
+  return identityManager.checkSignInStatus(sharingUrl).then(
+    (restored) => {
+      signOut();
+      return restored;
+    },
+    () => null,
+  );
 }
 
 /**
