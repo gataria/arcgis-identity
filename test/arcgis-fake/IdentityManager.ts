@@ -20,6 +20,10 @@
  *   ticked the portal's "Keep me signed in", which leaves the empty
  *   sessionStorage record behind. Destroying the credential deletes the
  *   record only from the storage it was saved to.
+ *
+ * Beside the SDK, `arcgis.failNextImport` models the browser or bundler: a
+ * dynamic import of the SDK that fails once (a chunk that didn't download),
+ * then succeeds. Its comment says where that holds and where it is unverified.
  */
 import type OAuthInfo from './OAuthInfo.js';
 
