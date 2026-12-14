@@ -1,6 +1,6 @@
 # Coding standards
 
-Rules for changes to this package, and what `/code-review` checks a change against. Biome enforces formatting, linting and the React-19-only import ban; these are the judgement calls it can't make. Each comes from a defect that shipped without it.
+Rules for changes to this package, and what `/code-review` checks a change against. Biome enforces formatting, linting and the React-19-only import ban; these are the judgement calls it can't make. Each comes from a defect or a gap found in review.
 
 ## 1. After every `await` on the SDK, re-check ownership and the SDK state you rely on
 
@@ -11,7 +11,7 @@ When the provider resumes after awaiting the SDK (`getCredential`, `refreshToken
 
 Checking only one is not enough.
 
-_Why:_ #10 — `signOut()` called while the provider was `connecting` was lost. The sign-out destroyed the stored credential while the provider was awaiting the SDK import. After the `await`, the provider re-checked that it still owned the session but not that the credential still held a token, so it stored the destroyed credential's empty token and moved to `authenticated`.
+_Why:_ #10 — `signOut()` called while the provider was `connecting` was lost. The sign-out queued its `destroy` behind the SDK import, so it destroyed the credential after the provider had acquired it but before the provider attached its `destroy` listener. After the `await`, the provider re-checked that it still owned the session but not that the credential still held a token, so it stored the destroyed credential's empty token and moved to `authenticated`.
 
 ## 2. Model the SDK behaviour a change relies on in the SDK fake
 

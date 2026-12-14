@@ -36,5 +36,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm install --no-save react@18 react-dom@18
+      # Prove the swap took: npm ci alone would leave 19 in place.
       - run: node -p "'react ' + require('react/package.json').version + ', react-dom ' + require('react-dom/package.json').version"
       - run: npm test
