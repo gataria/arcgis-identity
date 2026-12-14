@@ -77,6 +77,11 @@ const STORAGE_KEY = 'esriJSAPIOAuth';
 
 type Records = Record<string, Record<string, unknown>>;
 
+// A stored session's `expires` is when its refresh token expires. Two weeks is
+// the portal's default maximum refresh-token lifetime (an administrator can
+// change it): https://doc.esri.com/en/arcgis-enterprise/latest/administer/specify-the-default-token-expiration-time.html
+// Tests only need a record that is still valid; one testing expiry should set
+// `expires` itself rather than rely on this value.
 const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** The shape the SDK's OAuthCredential saves. */
