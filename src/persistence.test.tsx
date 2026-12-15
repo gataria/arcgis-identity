@@ -1,5 +1,5 @@
 import { act, render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { arcgis, sessionRecord } from '../test/arcgis-fake/index.js';
 import {
   ArcGISIdentityProvider,
@@ -33,6 +33,10 @@ function renderSession(props: Partial<ArcGISIdentityProviderProps> = {}) {
 }
 
 describe('session persistence', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('asks for a choice after sign-in and persist() moves the session to localStorage', async () => {
     const probe = renderSession();
     await arcgis.settle();
@@ -86,6 +90,64 @@ describe('session persistence', () => {
     act(() => probe.session.persist());
 
     expect(slot(localStorage)).toEqual(fresh);
+  });
+
+  it("asks again when a fresh sign-in replaces a persisted session inside the SDK's expiry margin (#24)", async () => {
+    // The persisted session has 10 minutes left, inside the SDK's default margin
+    // of 30, so the SDK doesn't restore it and the user signs in again.
+    arcgis.hasStoredSession('old-token', { persisted: true, expires: Date.now() + 10 * 60 * 1000 });
+    const probe = renderSession();
+    await arcgis.settle();
+    expect(probe.session.status).toBe('connecting');
+
+    await arcgis.completeSignIn('token-1');
+    expect(probe.session.persistencePromptPending).toBe(true);
+    const fresh = slot(sessionStorage);
+
+    act(() => probe.session.persist());
+
+    expect(slot(localStorage)).toEqual(fresh);
+  });
+
+  it("persist() leaves a session in place once it is inside the SDK's expiry margin (#24)", async () => {
+    const probe = renderSession();
+    await arcgis.settle();
+    await arcgis.completeSignIn('token-1');
+    expect(probe.session.persistencePromptPending).toBe(true);
+    const tabOnly = slot(sessionStorage);
+
+    // The user leaves the prompt until the session has 10 minutes left, inside
+    // OAuthInfo.minTimeUntilExpiration's default 30: the SDK no longer restores it.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(tabOnly.expires - 10 * 60 * 1000);
+    act(() => probe.session.persist());
+
+    expect(slot(sessionStorage)).toEqual(tabOnly);
+    expect(slot(localStorage)).toBeUndefined();
+  });
+
+  it("owes no choice for a session inside the app's own expiry margin, and persist() leaves it in place (#24)", async () => {
+    // By the time the authorize gate lets the session in, it has 45 minutes left:
+    // outside the SDK's default margin of 30, but inside this app's 60.
+    const authorize = async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(slot(sessionStorage).expires - 45 * 60 * 1000);
+      return true;
+    };
+    const probe = renderSession({ authorize, oauthOptions: { minTimeUntilExpiration: 60 } });
+    await arcgis.settle();
+    await arcgis.completeSignIn('token-1');
+    await arcgis.settle();
+
+    expect(probe.session.status).toBe('authenticated');
+    expect(probe.session.persistencePromptPending).toBe(false);
+
+    // Even if the host calls persist() anyway, the record stays where the SDK saved it.
+    const tabOnly = slot(sessionStorage);
+    act(() => probe.session.persist());
+    expect(slot(sessionStorage)).toEqual(tabOnly);
+    expect(slot(localStorage)).toBeUndefined();
+    expect(probe.session.status).toBe('authenticated');
   });
 
   it('owes no choice when the user ticked the portal\'s own "Keep me signed in" (#8)', async () => {

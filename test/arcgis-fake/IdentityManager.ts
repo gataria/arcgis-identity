@@ -21,6 +21,13 @@
  *   ticked the portal's "Keep me signed in", which leaves the empty
  *   sessionStorage record behind. Destroying the credential deletes the
  *   record only from the storage it was saved to.
+ * - A stored session is restored only if its record passes the SDK's
+ *   `OAuthCredential.isValid`, which needs more than
+ *   `OAuthInfo.minTimeUntilExpiration` minutes left (30 by default, as in the
+ *   SDK). If it fails, the SDK neither restores nor deletes it: sign-in starts
+ *   as if nothing were stored (`checkSignInStatus` rejects), and the expired or
+ *   about-to-expire record stays in localStorage or sessionStorage, left
+ *   behind once the user signs in again.
  *
  * Beside the SDK, `arcgis.failNextImport` models the browser or bundler: a
  * dynamic import of the SDK that fails once (a chunk that didn't download),
@@ -127,6 +134,17 @@ function spentSignInRecord(appId: string): SessionRecord {
   return { ...sessionRecord(appId), expires: null, refreshToken: null, ssl: null, userId: null };
 }
 
+// From @arcgis/core identity/OAuthCredential.js, isValid(): whether the SDK
+// restores a stored record. getCredential and checkSignInStatus skip a record
+// that fails it but don't delete it (IdentityManagerBase.js): the expired or
+// about-to-expire record stays in localStorage or sessionStorage.
+function isValid(record: SessionRecord, info: OAuthInfo): boolean {
+  if (!record.userId || !(record.refreshToken || record.token)) return false;
+  if (record.expires === null) return Boolean(record.refreshToken);
+  const now = Date.now();
+  return record.expires > now && (record.expires - now) / 1000 > info.minTimeUntilExpiration * 60;
+}
+
 function readRecords(storage: Storage): Records {
   return JSON.parse(storage.getItem(STORAGE_KEY) ?? '{}') as Records;
 }
@@ -137,6 +155,8 @@ class FakeIdentityManager {
   storedToken: string | null = null;
   storedIn: Storage | null = null;
   storedTokenRefreshesTo: string | null = null;
+  /** The stored record's `expires`; `undefined` for the fake's default. */
+  storedExpires: number | null | undefined = undefined;
   refreshFailure: Error | null = null;
   requestedUrls: string[] = [];
   pending: Pending[] = [];
@@ -147,6 +167,7 @@ class FakeIdentityManager {
     this.storedToken = null;
     this.storedIn = null;
     this.storedTokenRefreshesTo = null;
+    this.storedExpires = undefined;
     this.refreshFailure = null;
     this.requestedUrls = [];
     this.pending = [];
@@ -173,7 +194,7 @@ class FakeIdentityManager {
     return String(this.oAuthInfos.at(-1)?.appId);
   }
 
-  /** The record of a session the SDK restores from storage. */
+  /** The record a sign-in saves, saved to the given storage (localStorage or sessionStorage). */
   saveRecord(storage: Storage) {
     this.writeRecord(storage, sessionRecord(this.appId));
     this.storedIn = storage;
@@ -193,15 +214,29 @@ class FakeIdentityManager {
     this.storedIn.setItem(STORAGE_KEY, JSON.stringify(records));
   }
 
+  /**
+   * Writes the stored session's record, as an earlier visit would have left it.
+   * The fake writes it only once an OAuthInfo is registered, since that gives
+   * the record's slot. `null` if no session is stored.
+   */
+  private writeStoredRecord(): SessionRecord | null {
+    if (this.storedToken === null || !this.storedIn || !this.oAuthInfos.length) return null;
+    const record = sessionRecord(this.appId, this.storedExpires === undefined ? {} : { expires: this.storedExpires });
+    this.writeRecord(this.storedIn, record);
+    return record;
+  }
+
   getCredential(url: string): Promise<FakeCredential> {
     this.requestedUrls.push(url);
     const existing = this.findCredential(url);
     if (existing) return Promise.resolve(existing);
     const portalCredential = this.credentials[0];
     if (portalCredential) return Promise.resolve(this.addCredential(`${portalCredential.token}+server`, url));
-    if (this.storedToken !== null) {
-      if (this.storedIn) this.saveRecord(this.storedIn);
-      const credential = this.addCredential(this.storedToken, url);
+    const storedToken = this.storedToken;
+    const stored = this.writeStoredRecord();
+    const info = this.oAuthInfos.at(-1);
+    if (storedToken !== null && stored && info && isValid(stored, info)) {
+      const credential = this.addCredential(storedToken, url);
       credential.nextRefreshToken = this.storedTokenRefreshesTo;
       credential.nextRefreshError = this.refreshFailure;
       return Promise.resolve(credential);
@@ -214,7 +249,10 @@ class FakeIdentityManager {
   // starts sign-in and rejects if there is no session to hand back. Not
   // modelled: checkAppAccess then validates the token with the portal.
   checkSignInStatus(url: string): Promise<FakeCredential> {
-    if (this.findCredential(url) || this.credentials[0] || this.storedToken !== null) return this.getCredential(url);
+    if (this.findCredential(url) || this.credentials[0]) return this.getCredential(url);
+    const stored = this.writeStoredRecord();
+    const info = this.oAuthInfos.at(-1);
+    if (stored && info && isValid(stored, info)) return this.getCredential(url);
     return Promise.reject(new Error('identity-manager:not-authenticated'));
   }
 

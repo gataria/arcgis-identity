@@ -83,7 +83,7 @@ Releases are published by hand from a maintainer's machine.
 
 2. If `@arcgis/core` changed since the last release (the dev dependency or the peer range), re-check the SDK internals that Session Persistence relies on, against `identity/OAuthCredential.js` in the new version of the SDK (all three are near the top of the minified file):
    - the storage key `esriJSAPIOAuth`: `STORAGE_KEY` in both `src/persistence.ts` and the SDK fake, `test/arcgis-fake/IdentityManager.ts`;
-   - the rule for whether a stored record holds a session: `holdsSession` in `src/persistence.ts` follows `OAuthCredential.isValid`, except that it does not require the token to outlast `OAuthInfo.minTimeUntilExpiration`;
+   - the rule for whether a stored record holds a session: `holdsSession` in `src/persistence.ts` follows `OAuthCredential.isValid`, including its `OAuthInfo.minTimeUntilExpiration` margin;
    - the record shape that `OAuthCredential.save()` writes: if it changed, update the SDK fake's `SessionRecord` to match.
 
    None of these is public API, so if the SDK changes any of them, persistence breaks with no error, and the tests won't catch it, because the fake copies today's key and record shape.

@@ -61,22 +61,26 @@ function slotOf(info: OAuthInfo) {
 }
 
 /**
- * Whether a stored record holds a usable session, by the SDK's own rule
- * (OAuthCredential.isValid): a user, a refresh or access token, and not
- * expired. A record can exist without holding one: the SDK leaves expired
- * records behind, and an all-`null` one in sessionStorage after a sign-in
- * that saved the real record to localStorage.
+ * Whether a stored record holds a session the SDK would consider valid, by its
+ * own rule (OAuthCredential.isValid): a user, a refresh or access token, and
+ * either no expiry (with a refresh token) or more than the app's
+ * `OAuthInfo.minTimeUntilExpiration` minutes left (30 by default). A record
+ * can exist without holding one: the SDK leaves expired records behind, and
+ * an all-`null` one in sessionStorage after a sign-in that saved the real
+ * record to localStorage.
  *
  * This mirrors an SDK internal, not public API. Re-check it against
  * OAuthCredential.isValid when bumping @arcgis/core: the SDK fake copies
  * today's record shape, so the tests would not catch a change.
  */
-function holdsSession(record: unknown): boolean {
+function holdsSession(record: unknown, info: OAuthInfo): boolean {
   if (!record || typeof record !== 'object') return false;
   const { userId, refreshToken, token, expires } = record as Record<string, unknown>;
   if (!userId || !(refreshToken || token)) return false;
   if (expires === null || expires === undefined) return Boolean(refreshToken);
-  return typeof expires === 'number' && expires > Date.now();
+  if (typeof expires !== 'number') return false;
+  const now = Date.now();
+  return expires > now && expires - now > info.minTimeUntilExpiration * 60 * 1000;
 }
 
 /**
@@ -88,7 +92,10 @@ function holdsSession(record: unknown): boolean {
  */
 export function isTabOnly(info: OAuthInfo): boolean {
   const slot = slotOf(info);
-  return holdsSession(slot.get(readRecords(sessionStorage))) && !holdsSession(slot.get(readRecords(localStorage)));
+  return (
+    holdsSession(slot.get(readRecords(sessionStorage)), info) &&
+    !holdsSession(slot.get(readRecords(localStorage)), info)
+  );
 }
 
 /** Moves this app's session record from sessionStorage to localStorage. */
@@ -97,7 +104,7 @@ export function persistSession(info: OAuthInfo): void {
   const tabRecords = readRecords(sessionStorage);
   const record = slot.get(tabRecords);
   // Never move a record that holds no session: it could overwrite a real one.
-  if (!holdsSession(record)) return;
+  if (!holdsSession(record, info)) return;
 
   // Write the copy before deleting the original: if anything fails in between,
   // the record is left in both storages rather than in neither.

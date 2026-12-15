@@ -54,11 +54,17 @@ export const arcgis = {
    * A valid session already exists (e.g. returning from the OAuth redirect).
    * Its record is in sessionStorage, or in localStorage if `persisted`.
    * `refreshesTo` is the token a refresh of the stored credential yields.
+   * `expires` is the record's `expires`: the SDK doesn't restore a record
+   * inside `OAuthInfo.minTimeUntilExpiration` of it, and starts sign-in instead.
    */
-  hasStoredSession(token: string, { persisted = false, refreshesTo = null as string | null } = {}) {
+  hasStoredSession(
+    token: string,
+    { persisted = false, refreshesTo = null as string | null, expires = undefined as number | null | undefined } = {},
+  ) {
     identityManager.storedToken = token;
     identityManager.storedIn = persisted ? localStorage : sessionStorage;
     identityManager.storedTokenRefreshesTo = refreshesTo;
+    identityManager.storedExpires = expires;
   },
 
   /**
