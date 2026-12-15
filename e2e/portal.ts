@@ -33,16 +33,24 @@ export async function signIn(page: Page): Promise<void> {
   } catch {
     throw new Error(`The host app did not send the browser to the portal's sign-in page. ${await describePage(page)}`);
   }
-  // The form's field ids as arcgis.com served them on 2026-12-15. If the portal
-  // renames them, or an Enterprise portal names them differently, update these.
+  // The sign-in page's element ids this helper relies on, as arcgis.com and an
+  // ArcGIS Enterprise portal served them in December 2026. If a portal renames
+  // one, update it here:
+  // - `#user_username` and `#user_password`: the username and password fields;
+  // - `#signIn`: the form's submit button;
+  // - `#loginTitle`: the header of the collapsed "ArcGIS login" accordion, on a
+  //   portal that also offers SSO (see below).
   const username = page.locator('#user_username');
   try {
-    await username.waitFor();
+    await username.waitFor({ state: 'attached' });
   } catch {
     // Most often the portal's own error page: a wrong ARCGIS_APP_ID, or a
     // redirect URL the OAuth app doesn't have registered.
     throw new Error(`The portal showed no sign-in form. ${await describePage(page)}`);
   }
+  // A portal that also offers SSO folds the form into a collapsed "ArcGIS
+  // login" accordion: open it by clicking its header, as a user would.
+  if (!(await username.isVisible())) await page.locator('#loginTitle').click();
   await username.fill(env.username);
   await page.locator('#user_password').fill(env.password);
   await page.locator('#signIn').click();
