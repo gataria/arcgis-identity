@@ -1,6 +1,6 @@
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_PORTAL_URL, refreshToken, setActivePortal, sharingUrlOf, signOut } from './actions.js';
+import { DEFAULT_PORTAL_URL, endOwedSignOut, refreshToken, setActivePortal, sharingUrlOf, signOut } from './actions.js';
 import { type ArcGISIdentitySession, SessionContext, TokenContext } from './context.js';
 import { isTabOnly, persistSession } from './persistence.js';
 import { loadSdk } from './sdk.js';
@@ -119,7 +119,8 @@ export function ArcGISIdentityProvider({
     };
 
     const signIn = async () => {
-      const { identityManager, OAuthInfo, esriConfig } = await loadSdk();
+      const sdk = await loadSdk();
+      const { identityManager, OAuthInfo, esriConfig } = sdk;
       if (!live) return;
       // Portal items (e.g. web maps in <arcgis-map>) load from esriConfig's portal.
       esriConfig.portalUrl = portalUrl;
@@ -134,6 +135,24 @@ export function ArcGISIdentityProvider({
       oAuthInfoRef.current = oAuthInfo;
       setActivePortal({ sharingUrl, oAuthInfo });
       identityManager.registerOAuthInfos([oAuthInfo]);
+      // #22: if an earlier signOut() couldn't load the SDK (e.g. a chunk failed to
+      // download), it never ran: the sign-out is "owed", and the session it asked to
+      // end is still in storage, where getCredential below would restore it and sign
+      // the user back in. Now that the SDK has loaded and this portal is registered,
+      // carry out that sign-out first.
+      //
+      // `null` means no sign-out is owed, the usual case. Don't await it then: even
+      // awaiting `null` pauses sign-in for a tick, and a signOut() waiting on the
+      // same SDK import would run in that pause, before getCredential restores the
+      // session it's meant to end (#10).
+      const owedSignOut = endOwedSignOut(sdk, sharingUrl);
+      if (owedSignOut) {
+        // A credential here was restored and destroyed: the `.then` below sees
+        // its token is gone.
+        // `null`: no session was stored, so sign in as usual.
+        const ended = await owedSignOut;
+        if (ended || !live) return ended;
+      }
       // Reuses a stored session if there is one, else starts interactive sign-in.
       const credential = await identityManager.getCredential(sharingUrl);
       // A stored session's token may have expired: refresh it before the gate

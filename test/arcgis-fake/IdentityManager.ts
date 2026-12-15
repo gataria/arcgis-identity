@@ -8,7 +8,8 @@
  *   once signed in to the portal, silently issues one for a federated server;
  *   else reuses a stored session; else starts sign-in, and with the redirect
  *   flow the page navigates away, so the promise stays pending until the test
- *   signs the user in.
+ *   signs the user in. `checkSignInStatus` does the same but never starts
+ *   sign-in: with no session to hand back it rejects.
  * - A `Credential` emits `token-change` (no payload: read `credential.token`)
  *   and `destroy`; `destroyCredentials()` destroys every credential.
  *   Destroying a credential sets its `token` to `null` (not `''`, though the
@@ -206,6 +207,15 @@ class FakeIdentityManager {
       return Promise.resolve(credential);
     }
     return new Promise((resolve, reject) => this.pending.push({ url, resolve, reject }));
+  }
+
+  // From @arcgis/core identity/IdentityManagerBase.js: checkSignInStatus is
+  // checkAppAccess, which is getCredential with `prompt: false`, so it never
+  // starts sign-in and rejects if there is no session to hand back. Not
+  // modelled: checkAppAccess then validates the token with the portal.
+  checkSignInStatus(url: string): Promise<FakeCredential> {
+    if (this.findCredential(url) || this.credentials[0] || this.storedToken !== null) return this.getCredential(url);
+    return Promise.reject(new Error('identity-manager:not-authenticated'));
   }
 
   findCredential(url: string | null | undefined): FakeCredential | undefined {

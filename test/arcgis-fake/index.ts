@@ -14,16 +14,20 @@ async function settle() {
   // import) run, inside act() so React commits.
   //
   // Each setTimeout(0) is one event-loop turn: every pending promise
-  // continuation runs before it fires. 10 turns is a safety margin, not a
-  // measured count; it covers today's sign-in chain (import, getCredential,
-  // refreshToken, authorize) with room to spare. If the chain grows and tests
-  // start failing or flaking after a provider change, suspect this first.
+  // continuation runs before it fires. No fixed budget is exact: the SDK's
+  // dynamic import goes through the test runner's module loader, whose file
+  // I/O doesn't take a set number of turns, so a busy machine needs more.
+  // Measured with every core busy (40 busy loops on 20 cores), 12 full runs
+  // each: 10 turns failed 6, 20 failed 3, 50 failed none (2026-12-14, #26).
+  // 50 roughly doubles the suite's time (1.3s to 2.4s). If tests start
+  // failing or flaking after a provider change, or on a slower CI runner,
+  // suspect this first.
   //
   // A fixed budget rather than waitFor() on purpose: tests also assert that
   // something did NOT happen (still `connecting`, no extra render), which
   // waitFor() would pass vacuously.
   await act(async () => {
-    for (let tick = 0; tick < 10; tick += 1) {
+    for (let tick = 0; tick < 50; tick += 1) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   });
