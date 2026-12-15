@@ -61,6 +61,31 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and every
 
 `prepublishOnly` in `package.json` runs the same three checks before a release (see [Publishing](#publishing)). **Keep the two in sync:** a check added to, removed from or changed in one belongs in the other. They are kept as separate CI steps, not one script both call, so that a failure shows which check failed in its own log.
 
+### Real-portal check
+
+The unit tests never touch a real portal. `npm run test:portal` does: Playwright builds a small host app (`e2e/host/`) and opens it in Chromium, where a test account signs in at the portal's own sign-in page. For now it checks one thing: that signing in with no stored session lands on `authenticated`. More scenarios are tracked in #28, #29 and #31. It runs on a maintainer's machine before each release (see [Releasing a version](#releasing-a-version)), not in CI.
+
+One-time setup:
+
+1. **A test account** on the portal with an ArcGIS login (username and password). Automation can't get past MFA or an SSO sign-in, so the account must use neither. Make it a dedicated account with access to nothing that matters: the check types its password into the portal's sign-in page, and a failed run can leave the password in `e2e/test-results/` (see below).
+2. **An OAuth app** (OAuth 2.0 credentials for user authentication) on the same portal, with `http://localhost:5173` as a redirect URL. The portal accepts any redirect URL that starts with a registered one.
+3. **The settings file:** copy `e2e/.env.example` to `e2e/.env` (gitignored) and fill in the portal URL, the app's client id and the test account. Variables already set in the environment override the file.
+4. **The browser:** `npx playwright install --with-deps chromium`. On Linux, `--with-deps` installs system libraries and needs `sudo`.
+
+Then run it. Port 5173 must be free.
+
+```bash
+npm run test:portal
+```
+
+Where it can, a failure says what went wrong:
+
+- a missing setting;
+- a portal error page, most often a wrong client id or a redirect URL the app doesn't have registered;
+- a sign-in that didn't return to the host app, which points to MFA, SSO or a changed sign-in form.
+
+**Test results stay on your machine.** A failed run writes a screenshot and an `error-context.md` to `e2e/test-results/`. The error context can list the portal page's form fields with their values, including the test account's password in plain text (e.g. if a run fails after the password is typed, while the sign-in form is still on screen). The folder is gitignored and is never published. Don't attach it to an issue or share it, and delete it when you're done.
+
 ## Publishing
 
 Releases are published by hand from a maintainer's machine.
@@ -89,35 +114,42 @@ Releases are published by hand from a maintainer's machine.
    None of these is public API, so if the SDK changes any of them, persistence breaks with no error, and the tests won't catch it, because the fake copies today's key and record shape.
 
    If the peer range's floor changed, check the new floor too, and update the warning at the top of this README.
-3. Optionally, preview what would be published (this uploads nothing):
+3. Run the [real-portal check](#real-portal-check) and make sure it passes:
+
+   ```bash
+   npm run test:portal
+   ```
+
+   It is the only step that runs the package against a real portal and the real SDK. If it fails while the unit tests pass, suspect your setup first, then drift between the SDK and its fake (step 2).
+4. Optionally, preview what would be published (this uploads nothing):
 
    ```bash
    npm publish --dry-run
    ```
 
-4. Bump the version. This commits the new version and tags it `vX.Y.Z`:
+5. Bump the version. This commits the new version and tags it `vX.Y.Z`:
 
    ```bash
    npm version 0.1.0   # the first release; afterwards: npm version patch | minor | major
    ```
 
    While the version is `0.x`, a `minor` bump may contain breaking changes.
-5. Publish:
+6. Publish:
 
    ```bash
    npm publish
    ```
 
    This runs the Biome lint and format check, typechecks, runs the tests and builds `dist/` first. Any failure stops the publish. The package goes to GitHub Packages (set by `publishConfig`), never to npmjs.org.
-6. Push the version commit and its tag:
+7. Push the version commit and its tag:
 
    ```bash
    git push --follow-tags
    ```
 
-7. Check the release on the repository's **Packages** page on GitHub. A newly published package is **private**. Change its visibility and access under the package's settings.
+8. Check the release on the repository's **Packages** page on GitHub. A newly published package is **private**. Change its visibility and access under the package's settings.
 
-If `npm publish` fails after step 4, fix the problem and run `npm publish` again without bumping the version. To abandon the release instead, delete the tag and the version commit before pushing anything:
+If `npm publish` fails after step 5, fix the problem and run `npm publish` again without bumping the version. To abandon the release instead, delete the tag and the version commit before pushing anything:
 
 ```bash
 git tag -d vX.Y.Z
