@@ -15,7 +15,7 @@ import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
  * Re-check it when bumping @arcgis/core: if the SDK renames it, persistence
  * stops working without any error.
  */
-const STORAGE_KEY = 'esriJSAPIOAuth';
+export const STORAGE_KEY = 'esriJSAPIOAuth';
 
 type SessionRecords = Record<string, Record<string, unknown> | undefined>;
 
@@ -70,10 +70,11 @@ function slotOf(info: OAuthInfo) {
  * record to localStorage.
  *
  * This mirrors an SDK internal, not public API. Re-check it against
- * OAuthCredential.isValid when bumping @arcgis/core: the SDK fake copies
- * today's record shape, so the tests would not catch a change.
+ * OAuthCredential.isValid when bumping @arcgis/core. The unit tests would not
+ * catch a change, since the SDK fake copies today's rule; the real-portal
+ * check (e2e/) would.
  */
-function holdsSession(record: unknown, info: OAuthInfo): boolean {
+export function holdsSession(record: unknown, info: OAuthInfo): boolean {
   if (!record || typeof record !== 'object') return false;
   const { userId, refreshToken, token, expires } = record as Record<string, unknown>;
   if (!userId || !(refreshToken || token)) return false;

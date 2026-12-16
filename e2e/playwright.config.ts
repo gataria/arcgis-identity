@@ -13,7 +13,8 @@ export default defineConfig({
   retries: 0,
   // The timeouts below are guesses with headroom, not measurements: the check
   // had not run against a portal when they were set. If a run times out on a
-  // slow portal or network, raise the one the error names.
+  // slow portal or network, raise the one the error names. For scale: a run on
+  // an ArcGIS Enterprise portal in December 2026 took about 2–3 s per scenario.
   timeout: 120_000, // a whole scenario
   expect: { timeout: 30_000 }, // e.g. waiting for the provider's status
   reporter: 'list',
