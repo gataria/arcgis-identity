@@ -1,6 +1,6 @@
 import type Credential from '@arcgis/core/identity/Credential.js';
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
-import { forgetPersistedSession } from './persistence.js';
+import { forgetPersistedSession, isSessionStored } from './persistence.js';
 import { type ArcGISSdk, loadedSdk, loadSdk } from './sdk.js';
 
 export const DEFAULT_PORTAL_URL = 'https://www.arcgis.com';
@@ -34,17 +34,17 @@ export function setActivePortal(portal: ActivePortal): void {
  * credentials (OAuth tokens are revoked) and dropping any persisted session.
  * A mounted provider observes the credential's `destroy` and moves to `signedOut`.
  *
- * Once the provider has loaded the SDK, which it must before `children`
- * render, `signOut()` runs at once and cannot be lost. A sign-out button in
- * the signed-in app is always safe to trigger.
+ * Once `children` have rendered, `signOut()` runs at once and cannot be lost.
+ * A sign-out button in the signed-in app is always safe to trigger.
  *
- * If `signOut()` is called before the SDK has ever loaded in the page, it must
- * load the SDK first. That can happen before the provider mounts (e.g. on a
- * `/logout` route), while the provider is `connecting`, or in `error` if the
- * SDK fails to load. If that load fails, or `signOut()` runs before the
- * provider has mounted, the sign-out cannot end the stored session yet and is
- * "owed". The provider finishes an owed sign-out the next time it attempts to
- * sign in: when it mounts, or when `refresh()` is called from `error`.
+ * Before then, the SDK may not have restored the stored session yet, so
+ * `signOut()` cannot end it at once. The sign-out is then "owed", and the
+ * provider finishes it as soon as it can:
+ * - while the provider is `connecting`: once the SDK has restored the
+ *   session, before `children` render;
+ * - before the provider mounts (e.g. on a `/logout` route): when it mounts;
+ * - if the SDK fails to load: when `refresh()` is called from `error`, or the
+ *   next time the provider mounts.
  *
  * Until then, the owed sign-out is kept only in this page and the session
  * stays in storage. A full page load before then loses the sign-out, and the
@@ -65,14 +65,22 @@ export function signOut(): void {
   const destroy = ({ identityManager }: ArcGISSdk) => {
     // Read when destroy runs, not when signOut() is called: if the SDK is still
     // loading, the provider registers its OAuthInfo before this runs (#10).
-    const { oAuthInfo } = activePortal;
+    const { sharingUrl, oAuthInfo } = activePortal;
+    // #36: a session is stored, but the provider's getCredential has not
+    // restored it yet, so destroyCredentials() below has nothing to end. Leave
+    // the record in storage: the SDK revokes its refresh token only when it
+    // destroys a credential restored from it. restoreSession ends it once
+    // restored. Checked before destroyCredentials(), which removes any
+    // restored credential and its record.
+    const unrestored =
+      oAuthInfo !== undefined && !identityManager.findCredential(sharingUrl) && isSessionStored(oAuthInfo);
     identityManager.destroyCredentials();
-    if (oAuthInfo) {
+    if (oAuthInfo && !unrestored) {
       forgetPersistedSession(oAuthInfo);
     } else {
-      // #30: no provider has registered its OAuthInfo yet (e.g. on a /logout
-      // route), so nothing has restored the stored session and destroyCredentials()
-      // had nothing to end. The provider's next sign-in ends it.
+      // #30: or no provider has registered its OAuthInfo yet (e.g. on a /logout
+      // route), so nothing has restored the stored session either. The
+      // provider's next sign-in ends it.
       signOutOwed = true;
     }
   };
@@ -90,19 +98,37 @@ export function signOut(): void {
 }
 
 // Set when signOut() could not end the stored session: its SDK import failed
-// (#22), or no provider had registered its portal yet (#30). Cleared by the
-// next signOut().
+// (#22), no provider had registered its portal yet (#30), or the provider's
+// getCredential had not restored it yet (#36). Cleared by the next signOut().
 let signOutOwed = false;
 
 /**
+ * The provider's getCredential for its portal: reuses a stored session, else
+ * starts interactive sign-in. Before getCredential holds a credential, it
+ * asks the portal for its server info, reads the stored session, and
+ * exchanges its refresh token (`@arcgis/core` identity/IdentityManagerBase.js).
+ * A signOut() meanwhile finds no credential to destroy, so it is owed (#36):
+ * this ends it as soon as the credential exists, which revokes its refresh
+ * token. The credential it resolves to then holds no token.
+ */
+export async function restoreSession({ identityManager }: ArcGISSdk, sharingUrl: string): Promise<Credential> {
+  const credential = await identityManager.getCredential(sharingUrl);
+  // Not re-checked whether the caller still owns the session: the user asked
+  // to sign out of the page, so it ends even if that sign-in was cleaned up.
+  if (signOutOwed) signOut();
+  return credential;
+}
+
+/**
  * Ends a stored session that an earlier signOut() asked to end but could not
- * (its SDK import failed, #22, or no provider had registered its portal, #30),
- * for sign-in to call once the SDK has loaded and `oAuthInfo` is registered. Returns `null` at once if no sign-out is owed: sign-in must then
- * not await, or a signOut() queued behind the same import lands before sign-in
- * restores the session, not after (#10). Otherwise resolves to the restored,
- * now destroyed, credential (its token is gone), or to `null` if no session was
- * stored, and sign-in goes on as usual. Only a stored session is ended: a
- * sign-in the user completes afterwards is not.
+ * (see `signOutOwed`), for sign-in to call once the SDK has loaded and
+ * `oAuthInfo` is registered, before `restoreSession`. Returns `null` at once
+ * if no sign-out is owed: sign-in must then not await, or a signOut() queued
+ * behind the same import lands before sign-in restores the session, not after
+ * (#10). Otherwise resolves to the restored, now destroyed, credential (its
+ * token is gone), or to `null` if no session was stored, and sign-in goes on
+ * as usual. Only a stored session is ended: a sign-in the user completes
+ * afterwards is not.
  */
 export function endOwedSignOut({ identityManager }: ArcGISSdk, sharingUrl: string): Promise<Credential | null> | null {
   if (!signOutOwed) return null;

@@ -10,6 +10,15 @@
  *   flow the page navigates away, so the promise stays pending until the test
  *   signs the user in. `checkSignInStatus` does the same but never starts
  *   sign-in: with no session to hand back it rejects.
+ * - Reusing a stored session takes requests to the portal, each answered on a
+ *   later event-loop turn (or when the test answers it, after
+ *   `arcgis.holdPortalRequests()`). The first `getCredential` for a portal
+ *   asks for its server info before reading storage, so the record is read
+ *   as it is once the portal answers, not when `getCredential` was called.
+ *   `checkSignInStatus` never prompts, so it skips that request and reads
+ *   storage at once. Then the refresh token is exchanged, and only once the portal answers
+ *   does the credential exist. Until then, `destroyCredentials()` finds
+ *   nothing to destroy.
  * - A `Credential` emits `token-change` (no payload: read `credential.token`)
  *   and `destroy`; `destroyCredentials()` destroys every credential; when no
  *   credentials are present (e.g. before a stored session is restored), it
@@ -22,7 +31,8 @@
  *   (all `null` once the PKCE values are spent) goes to sessionStorage; the
  *   real record then goes to sessionStorage, or to localStorage if the user
  *   ticked the portal's "Keep me signed in", which leaves the empty
- *   sessionStorage record behind. Destroying the credential deletes the
+ *   sessionStorage record behind. Destroying the credential revokes the
+ *   session's refresh token (`arcgis.revokedRefreshTokens`), then deletes the
  *   record only from the storage it was saved to.
  * - A stored session is restored only if its record passes the SDK's
  *   `OAuthCredential.isValid`, which needs more than
@@ -44,6 +54,11 @@ export class FakeCredential {
   private listeners = new Map<string, Set<Listener>>();
   nextRefreshToken: string | null = null;
   nextRefreshError: Error | null = null;
+  /**
+   * The refresh token of the stored session behind this credential (the SDK's
+   * `_oAuthCred`), or `null` for one without (e.g. a federated server's).
+   */
+  sessionRefreshToken: string | null = null;
 
   constructor(
     public token: string | null,
@@ -79,14 +94,22 @@ export class FakeCredential {
   }
 
   // From @arcgis/core identity/Credential.js, Credential.destroy(): it nulls the
-  // token (despite the `token: string` typing), then emits `token-change`, then
-  // `destroy`.
+  // token (despite the `token: string` typing), destroys its stored session
+  // (`_oAuthCred.destroy()`), then emits `token-change`, then `destroy`.
+  // OAuthCredential.destroy() (identity/OAuthCredential.js) revokes the
+  // session's refresh token (`oauth2/revokeToken`). Not modelled: with no
+  // refresh token it revokes the access token instead, and it revokes nothing
+  // once the session has expired.
   destroy() {
     this.token = null;
+    if (this.sessionRefreshToken) revokedRefreshTokens.push(this.sessionRefreshToken);
     this.emit('token-change');
     this.emit('destroy');
   }
 }
+
+/** Refresh tokens revoked with the portal, oldest first. */
+export const revokedRefreshTokens: string[] = [];
 
 interface Pending {
   url: string;
@@ -117,13 +140,16 @@ export interface SessionRecord {
   userId: string | null;
 }
 
+/** The refresh token of every session the fake saves. */
+export const SESSION_REFRESH_TOKEN = 'refresh-token';
+
 /** A signed-in session (authorization-code flow): a refresh token, no access token. */
 export function sessionRecord(appId: string, overrides: Partial<SessionRecord> = {}): SessionRecord {
   return {
     appId,
     codeVerifier: null,
     expires: Date.now() + TWO_WEEKS_MS,
-    refreshToken: 'refresh-token',
+    refreshToken: SESSION_REFRESH_TOKEN,
     ssl: true,
     stateUID: null,
     token: null,
@@ -163,6 +189,12 @@ class FakeIdentityManager {
   refreshFailure: Error | null = null;
   requestedUrls: string[] = [];
   pending: Pending[] = [];
+  /** Whether the stored session's record still has to be written (see writeStoredRecord). */
+  storedRecordUnwritten = false;
+  /** Portals whose `portals/self` request has been answered. */
+  portalsKnown = new Set<string>();
+  holdingPortalRequests = false;
+  heldPortalRequests: (() => void)[] = [];
 
   reset() {
     this.oAuthInfos = [];
@@ -174,6 +206,23 @@ class FakeIdentityManager {
     this.refreshFailure = null;
     this.requestedUrls = [];
     this.pending = [];
+    this.storedRecordUnwritten = false;
+    this.portalsKnown = new Set();
+    revokedRefreshTokens.length = 0;
+    this.holdingPortalRequests = false;
+    this.heldPortalRequests = [];
+  }
+
+  /**
+   * A request to the portal. Like the network, it is answered on a later
+   * event-loop turn, never in the same one; or, while the test holds portal
+   * requests, once the test answers it.
+   */
+  private portalRequest(): Promise<void> {
+    return new Promise((resolve) => {
+      if (this.holdingPortalRequests) this.heldPortalRequests.push(() => resolve());
+      else setTimeout(resolve, 0);
+    });
   }
 
   /** Like the SDK, a new info replaces any registered for the same portal. */
@@ -218,32 +267,61 @@ class FakeIdentityManager {
   }
 
   /**
-   * Writes the stored session's record, as an earlier visit would have left it.
-   * The fake writes it only once an OAuthInfo is registered, since that gives
-   * the record's slot. `null` if no session is stored.
+   * Writes the stored session's record once, as an earlier visit would have
+   * left it, so that the module can change it before the SDK reads it. The
+   * fake writes it only once an OAuthInfo is registered, since that gives the
+   * record's slot.
    */
-  private writeStoredRecord(): SessionRecord | null {
-    if (this.storedToken === null || !this.storedIn || !this.oAuthInfos.length) return null;
+  private writeStoredRecord() {
+    if (!this.storedRecordUnwritten || !this.storedIn || !this.oAuthInfos.length) return;
+    this.storedRecordUnwritten = false;
     const record = sessionRecord(this.appId, this.storedExpires === undefined ? {} : { expires: this.storedExpires });
     this.writeRecord(this.storedIn, record);
-    return record;
   }
 
-  getCredential(url: string): Promise<FakeCredential> {
+  /** The stored session's record as it is in storage now, or `undefined`. */
+  private readStoredRecord(info: OAuthInfo): SessionRecord | undefined {
+    if (!this.storedIn) return undefined;
+    return readRecords(this.storedIn)[info.authNamespace]?.[info.portalUrl] as SessionRecord | undefined;
+  }
+
+  getCredential(url: string, { prompt = true } = {}): Promise<FakeCredential> {
     this.requestedUrls.push(url);
     const existing = this.findCredential(url);
     if (existing) return Promise.resolve(existing);
     const portalCredential = this.credentials[0];
     if (portalCredential) return Promise.resolve(this.addCredential(`${portalCredential.token}+server`, url));
+    this.writeStoredRecord();
+    return this.restoreOrSignIn(url, prompt);
+  }
+
+  // From @arcgis/core identity/IdentityManagerBase.js. With no credential for
+  // the portal, getCredential first asks the portal for `portals/self`
+  // (`_selfReq`, `_getPortalSelf`), but only the first time it may prompt for
+  // that portal, and `_doSignIn` waits for the answer. Only then does it read
+  // the stored session from storage (`_oAuthCred`, an OAuthCredential). If
+  // the record holds a refresh token, it exchanges it for an access token
+  // (`_getOAuthToken`), and only once the portal answers does it add the
+  // credential to `credentials`. Until then, `destroyCredentials()` finds
+  // nothing to destroy.
+  private async restoreOrSignIn(url: string, prompt: boolean): Promise<FakeCredential> {
+    const portal = new URL(url).origin;
+    if (prompt && !this.portalsKnown.has(portal)) {
+      await this.portalRequest();
+      this.portalsKnown.add(portal);
+    }
     const storedToken = this.storedToken;
-    const stored = this.writeStoredRecord();
     const info = this.oAuthInfos.at(-1);
+    const stored = info && this.readStoredRecord(info);
     if (storedToken !== null && stored && info && isValid(stored, info)) {
+      if (stored.refreshToken) await this.portalRequest();
       const credential = this.addCredential(storedToken, url);
+      credential.sessionRefreshToken = stored.refreshToken;
       credential.nextRefreshToken = this.storedTokenRefreshesTo;
       credential.nextRefreshError = this.refreshFailure;
-      return Promise.resolve(credential);
+      return credential;
     }
+    if (!prompt) throw new Error('identity-manager:not-authenticated');
     return new Promise((resolve, reject) => this.pending.push({ url, resolve, reject }));
   }
 
@@ -252,11 +330,7 @@ class FakeIdentityManager {
   // starts sign-in and rejects if there is no session to hand back. Not
   // modelled: checkAppAccess then validates the token with the portal.
   checkSignInStatus(url: string): Promise<FakeCredential> {
-    if (this.findCredential(url) || this.credentials[0]) return this.getCredential(url);
-    const stored = this.writeStoredRecord();
-    const info = this.oAuthInfos.at(-1);
-    if (stored && info && isValid(stored, info)) return this.getCredential(url);
-    return Promise.reject(new Error('identity-manager:not-authenticated'));
+    return this.getCredential(url, { prompt: false });
   }
 
   findCredential(url: string | null | undefined): FakeCredential | undefined {

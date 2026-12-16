@@ -99,6 +99,15 @@ export function isTabOnly(info: OAuthInfo): boolean {
   );
 }
 
+/**
+ * Whether localStorage or sessionStorage holds a session for this app that the
+ * SDK would restore (see holdsSession).
+ */
+export function isSessionStored(info: OAuthInfo): boolean {
+  const slot = slotOf(info);
+  return [localStorage, sessionStorage].some((storage) => holdsSession(slot.get(readRecords(storage)), info));
+}
+
 /** Moves this app's session record from sessionStorage to localStorage. */
 export function persistSession(info: OAuthInfo): void {
   const slot = slotOf(info);
