@@ -315,7 +315,7 @@ test('signOut() while the provider is `connecting` ends a persisted session (#10
   // Its own message: #29 asks that a failure here be treated as a #10 bug, not
   // a flaky test.
   const bug =
-    "Open a bug against #10: the real SDK's getCredential may not match the SDK fake's timing " +
+    "Open a bug against #10 and #36: the real SDK's getCredential may not match the SDK fake's timing " +
     '(see the gotcha in #29).';
   await page.goto('/sign-out-while-connecting');
   try {
