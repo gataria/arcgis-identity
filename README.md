@@ -67,9 +67,12 @@ The unit tests never touch a real portal. `npm run test:portal` does: Playwright
 
 - that signing in lands on `authenticated`;
 - that the SDK still stores sessions the way Session Persistence expects (#28): where and in what shape it saves a session record, which stored records it restores, and the record "Keep me signed in" leaves behind;
-- that a session kept with `persist()` survives a reload.
+- that a session kept with `persist()` survives a reload;
+- that `signOut()` ends a session kept with "Keep me signed in" when it is called from a sign-out button, while the provider is `connecting`, or on a `/logout` route before the provider mounts (#29). Each time, no session is left in storage. After the button, the check also confirms that the portal rejects the old refresh and access tokens.
 
-Sign-out and failed-import scenarios are tracked in #29 and #31.
+Failed-import scenarios are tracked in #31.
+
+Each scenario that ends signed in to the host app signs the test account out. The expiry-margin scenario can't: it makes a stored record look about to expire, and the refresh token in it stays live on the test account until it really expires. The SDK asks the portal for two weeks, and a portal can set a shorter limit. This only happens because of the test: in real use, the SDK skips a stored record only when its refresh token is already expired or expires within the margin (30 minutes by default), so a token left behind this way expires soon after. The comment on that scenario in `e2e/portal.spec.ts` explains why.
 
 One-time setup:
 

@@ -38,7 +38,8 @@ export async function signIn(page: Page, { keepSignedIn = false } = {}): Promise
   // The sign-in page's element ids this helper relies on, as arcgis.com and an
   // ArcGIS Enterprise portal served them in December 2026. If a portal renames
   // one, update it here:
-  // - `#user_username` and `#user_password`: the username and password fields;
+  // - `#user_username` and `#user_password`: the username and password fields
+  //   (`signOutIfSignedIn` also looks for `#user_username`);
   // - `#persistUser`: the "Keep me signed in" checkbox;
   // - `#signIn`: the form's submit button;
   // - `#loginTitle`: the header of the collapsed "ArcGIS login" accordion, on a
@@ -106,6 +107,63 @@ export function setMinutesLeft(page: Page, storage: StorageName, minutesLeft: nu
     storage,
     minutesLeft,
   ] as const);
+}
+
+/** See `holdTokens` in host/inspect.ts: the tokens stay in the page. */
+export function holdTokens(page: Page, storage: StorageName): Promise<void> {
+  return page.evaluate((storage) => window.__host.holdTokens(storage), storage);
+}
+
+/** Whether the portal still accepts the refresh token `holdTokens` kept. */
+export function portalAcceptsHeldRefreshToken(page: Page): Promise<boolean> {
+  return page.evaluate(() => window.__host.portalAcceptsHeldRefreshToken());
+}
+
+/** Whether the portal still accepts the access token `holdTokens` kept. */
+export function portalAcceptsHeldAccessToken(page: Page): Promise<boolean> {
+  return page.evaluate(() => window.__host.portalAcceptsHeldAccessToken());
+}
+
+/** Whether the host app has rendered the provider's `children` since the page loaded. */
+export function childrenRendered(page: Page): Promise<boolean> {
+  return page.evaluate(() => window.__host.childrenRendered);
+}
+
+/**
+ * Clean-up for the end of a scenario: signs the test account out if the host
+ * app is signed in, so runs don't leave live refresh tokens on it. First lets
+ * a trip to the portal finish: the portal can sign the user straight back in
+ * from its own session (#34). Then waits for the portal to answer the SDK's
+ * request to revoke the tokens, which the SDK sends without waiting
+ * (OAuthCredential.destroy in @arcgis/core), so closing the page can't cut it
+ * short.
+ */
+export async function signOutIfSignedIn(page: Page): Promise<void> {
+  const signOutButton = page.getByRole('button', { name: 'Sign out' });
+  const settled = signOutButton
+    .or(page.getByTestId('status').filter({ hasText: /^(signedOut|unauthorized|error)$/ }))
+    .or(page.locator('#user_username'));
+  // Not settled in time (e.g. a portal error page): there is nothing to click.
+  await settled
+    .first()
+    .waitFor({ state: 'attached' })
+    .catch(() => {});
+  if (!(await signOutButton.isVisible())) return;
+  const revoked = page.waitForResponse((response) =>
+    /\/oauth2\/revokeToken\/?$/.test(new URL(response.url()).pathname),
+  );
+  await signOutButton.click();
+  try {
+    await revoked;
+  } catch {
+    // The SDK sends the request with `keepalive`. Unconfirmed: that Playwright
+    // sees the answer to such a request in Chromium.
+    throw new Error(
+      'Clean-up signed out, but saw no answer to a request to revoke the tokens. Either the SDK sent none, and a ' +
+        "live refresh token may be left on the test account, or Playwright can't see the answer to the SDK's " +
+        'keepalive request: then wait for the request instead (signOutIfSignedIn in e2e/portal.ts).',
+    );
+  }
 }
 
 /** Waits for the provider to show `status`; on failure, says where the page is instead. */

@@ -1,7 +1,9 @@
 // What the host app lets the real-portal check read about this app's session
-// record in the SDK's storage entry. Only the record's shape and the package's
-// verdict on it leave the browser, never the record: it holds tokens, and a
-// failed assertion prints the value it checked.
+// record in the SDK's storage entry, and whether the portal still accepts its
+// refresh token. Only the record's shape, the package's verdict on it and the
+// portal's yes or no leave the browser, never the record or a token: a failed
+// assertion prints the value it checked. It also carries a flag the host app
+// sets once it renders the provider's `children`.
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import { sharingUrlOf } from '../../src/actions.js';
 import { holdsSession, STORAGE_KEY } from '../../src/persistence.js';
@@ -25,6 +27,18 @@ export interface HostHooks {
   setMinutesLeft(storage: StorageName, minutesLeft: number): RecordReport;
   /** The registered OAuthInfo's `minTimeUntilExpiration`, in minutes. */
   minTimeUntilExpiration(): number;
+  /**
+   * Keeps copies of the session's tokens in this page: the refresh token from
+   * the stored record, and the access token from the SDK's credential. The
+   * `portalAccepts…` hooks below try them after the session has ended.
+   */
+  holdTokens(storage: StorageName): void;
+  /** Whether the portal still issues an access token for the held refresh token. */
+  portalAcceptsHeldRefreshToken(): Promise<boolean>;
+  /** Whether the portal still signs the held access token's user in. */
+  portalAcceptsHeldAccessToken(): Promise<boolean>;
+  /** Set once the host app has rendered the provider's `children`. */
+  childrenRendered: boolean;
 }
 
 declare global {
@@ -54,6 +68,21 @@ export function hostHooks(portalUrl: string): HostHooks {
     shape: shapeOf(record),
     holdsSession: holdsSession(record, info),
   });
+  // Kept in this page's memory only, like the session they came from.
+  let held: { refreshToken: string; accessToken: string } | undefined;
+  const heldTokens = () => {
+    if (!held) throw new Error('No tokens are held: call holdTokens first');
+    return held;
+  };
+  // The portal's REST root, https forced as the SDK does (_getOAuthToken in
+  // @arcgis/core identity/IdentityManagerBase.js).
+  const restUrl = () => `${oAuthInfo().portalUrl.replace(/^http:/i, 'https:')}/sharing/rest`;
+  // A rejection can come as an error object with HTTP 200, or as an error
+  // status with or without a JSON body: read any of them as "no answer".
+  const jsonOf = async (response: Response): Promise<Record<string, unknown> | null> => {
+    const body: unknown = await response.json().catch(() => null);
+    return body && typeof body === 'object' ? (body as Record<string, unknown>) : null;
+  };
 
   return {
     storedRecord(storage) {
@@ -69,5 +98,37 @@ export function hostHooks(portalUrl: string): HostHooks {
       return report(rewritten, info);
     },
     minTimeUntilExpiration: () => oAuthInfo().minTimeUntilExpiration,
+    holdTokens(storage) {
+      const { record } = read(storage);
+      const refreshToken = (record as { refreshToken?: unknown } | undefined)?.refreshToken;
+      if (typeof refreshToken !== 'string' || !refreshToken) {
+        throw new Error(`This app's record in ${storage} holds no refresh token`);
+      }
+      const accessToken = loadedSdk()?.identityManager.findCredential(sharingUrlOf(portalUrl))?.token;
+      if (!accessToken) throw new Error('The SDK holds no credential with an access token for the portal');
+      held = { refreshToken, accessToken };
+    },
+    async portalAcceptsHeldRefreshToken() {
+      // The request the SDK sends to refresh a session's access token
+      // (_getOAuthToken in @arcgis/core identity/IdentityManagerBase.js).
+      const response = await fetch(`${restUrl()}/oauth2/token`, {
+        method: 'POST',
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: heldTokens().refreshToken,
+          client_id: oAuthInfo().appId ?? '',
+          f: 'json',
+        }),
+      });
+      return typeof (await jsonOf(response))?.access_token === 'string';
+    },
+    async portalAcceptsHeldAccessToken() {
+      // `portals/self` answers anyone, but carries `user` only for a token it
+      // accepts (see "/self: Portal Self" in the ArcGIS REST API reference).
+      const query = new URLSearchParams({ f: 'json', token: heldTokens().accessToken });
+      const response = await fetch(`${restUrl()}/portals/self?${query}`);
+      return Boolean((await jsonOf(response))?.user);
+    },
+    childrenRendered: false,
   };
 }
