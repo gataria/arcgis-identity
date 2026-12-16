@@ -63,7 +63,13 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and every
 
 ### Real-portal check
 
-The unit tests never touch a real portal. `npm run test:portal` does: Playwright builds a small host app (`e2e/host/`) and opens it in Chromium, where a test account signs in at the portal's own sign-in page. For now it checks one thing: that signing in with no stored session lands on `authenticated`. More scenarios are tracked in #28, #29 and #31. It runs on a maintainer's machine before each release (see [Releasing a version](#releasing-a-version)), not in CI.
+The unit tests never touch a real portal. `npm run test:portal` does: Playwright builds a small host app (`e2e/host/`) and opens it in Chromium, where a test account signs in at the portal's own sign-in page. It runs on a maintainer's machine before each release (see [Releasing a version](#releasing-a-version)), not in CI. It checks:
+
+- that signing in lands on `authenticated`;
+- that the SDK still stores sessions the way Session Persistence expects (#28): where and in what shape it saves a session record, which stored records it restores, and the record "Keep me signed in" leaves behind;
+- that a session kept with `persist()` survives a reload.
+
+Sign-out and failed-import scenarios are tracked in #29 and #31.
 
 One-time setup:
 
@@ -111,7 +117,7 @@ Releases are published by hand from a maintainer's machine.
    - the rule for whether a stored record holds a session: `holdsSession` in `src/persistence.ts` follows `OAuthCredential.isValid`, including its `OAuthInfo.minTimeUntilExpiration` margin;
    - the record shape that `OAuthCredential.save()` writes: if it changed, update the SDK fake's `SessionRecord` to match.
 
-   None of these is public API, so if the SDK changes any of them, persistence breaks with no error, and the tests won't catch it, because the fake copies today's key and record shape.
+   None of these is public API, so if the SDK changes any of them, persistence breaks with no error. The unit tests won't catch it, because the fake copies today's key and record shape; the real-portal check (step 3) will, but only on the portal it runs against.
 
    If the peer range's floor changed, check the new floor too, and update the warning at the top of this README.
 3. Run the [real-portal check](#real-portal-check) and make sure it passes:

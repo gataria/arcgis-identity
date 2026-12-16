@@ -133,7 +133,7 @@ export function sessionRecord(appId: string, overrides: Partial<SessionRecord> =
 }
 
 /** What the SDK leaves once an in-progress sign-in's PKCE values are spent. */
-function spentSignInRecord(appId: string): SessionRecord {
+export function spentSignInRecord(appId: string): SessionRecord {
   return { ...sessionRecord(appId), expires: null, refreshToken: null, ssl: null, userId: null };
 }
 

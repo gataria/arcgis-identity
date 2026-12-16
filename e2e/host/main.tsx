@@ -4,21 +4,28 @@
 // itself, so a failure screenshot can't leak one.
 import { createRoot } from 'react-dom/client';
 import { ArcGISIdentityProvider, useArcgisIdentity, useArcgisTokenValue } from '../../src/index.js';
+import { hostHooks } from './inspect.js';
 
 const appId: string = import.meta.env.VITE_ARCGIS_APP_ID;
 const portalUrl: string = import.meta.env.VITE_ARCGIS_PORTAL_URL;
+
+window.__host = hostHooks(portalUrl);
 
 function Status({ status }: { status: string }) {
   return <p data-testid="status">{status}</p>;
 }
 
 function SignedIn() {
-  const { status } = useArcgisIdentity();
+  const { status, persistencePromptPending, persist } = useArcgisIdentity();
   const token = useArcgisTokenValue();
   return (
     <main>
       <Status status={status} />
       <p data-testid="has-token">{token ? 'yes' : 'no'}</p>
+      <p data-testid="persistence-prompt">{persistencePromptPending ? 'pending' : 'none'}</p>
+      <button type="button" onClick={persist}>
+        Stay signed in
+      </button>
     </main>
   );
 }
