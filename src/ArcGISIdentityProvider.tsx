@@ -135,10 +135,10 @@ export function ArcGISIdentityProvider({
       oAuthInfoRef.current = oAuthInfo;
       setActivePortal({ sharingUrl, oAuthInfo });
       identityManager.registerOAuthInfos([oAuthInfo]);
-      // #22: if an earlier signOut() couldn't load the SDK (e.g. a chunk failed to
-      // download), it never ran: the sign-out is "owed", and the session it asked to
-      // end is still in storage, where getCredential below would restore it and sign
-      // the user back in. Now that the SDK has loaded and this portal is registered,
+      // #22, #30: if an earlier signOut() couldn't end the stored session (its SDK
+      // import failed, or it ran before any provider registered its portal), the
+      // sign-out is "owed", and the session it asked to end is still in storage,
+      // where getCredential below would restore it and sign the user back in. Now that the SDK has loaded and this portal is registered,
       // carry out that sign-out first.
       //
       // `null` means no sign-out is owed, the usual case. Don't await it then: even

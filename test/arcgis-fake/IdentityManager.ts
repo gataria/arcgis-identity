@@ -11,7 +11,10 @@
  *   signs the user in. `checkSignInStatus` does the same but never starts
  *   sign-in: with no session to hand back it rejects.
  * - A `Credential` emits `token-change` (no payload: read `credential.token`)
- *   and `destroy`; `destroyCredentials()` destroys every credential.
+ *   and `destroy`; `destroyCredentials()` destroys every credential; when no
+ *   credentials are present (e.g. before a stored session is restored), it
+ *   does nothing, and the stored session stays in localStorage or
+ *   sessionStorage, wherever the SDK saved it.
  *   Destroying a credential sets its `token` to `null` (not `''`, though the
  *   SDK types it `string`) and emits `token-change` before `destroy`.
  * - Sign-in saves a record to the `esriJSAPIOAuth` storage entry at
@@ -263,6 +266,10 @@ class FakeIdentityManager {
 
   destroyCredentials() {
     const all = this.credentials;
+    // From @arcgis/core identity/IdentityManagerBase.js, destroyCredentials(): it
+    // destroys each credential it holds, then emits `credentials-destroy`. With
+    // none, it deletes nothing: a stored session not yet restored stays in storage.
+    if (!all.length) return;
     this.deleteRecord();
     this.credentials = [];
     this.storedToken = null;

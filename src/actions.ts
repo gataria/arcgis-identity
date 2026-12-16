@@ -41,9 +41,20 @@ export function setActivePortal(portal: ActivePortal): void {
  * If `signOut()` is called before the SDK has ever loaded in the page, it must
  * load the SDK first. That can happen before the provider mounts (e.g. on a
  * `/logout` route), while the provider is `connecting`, or in `error` if the
- * SDK fails to load. If that load fails, the provider finishes the sign-out
- * the next time it signs in: when it mounts, or when `refresh()` is called
- * from `error`.
+ * SDK fails to load. If that load fails, or `signOut()` runs before the
+ * provider has mounted, the sign-out cannot end the stored session yet and is
+ * "owed". The provider finishes an owed sign-out the next time it attempts to
+ * sign in: when it mounts, or when `refresh()` is called from `error`.
+ *
+ * Until then, the owed sign-out is kept only in this page and the session
+ * stays in storage. A full page load before then loses the sign-out, and the
+ * user stays signed in. So a `/logout` route should call `signOut()`, mount
+ * the provider, and leave only once `fallback` shows `signedOut`; by then the
+ * stored session is gone, and a full page load is safe. If no session was
+ * stored (e.g. the user had already signed out), the provider goes on to sign
+ * in as usual and sends the user to the portal's sign-in page instead. If
+ * `fallback` shows `error`, the SDK failed to load: offer `refresh()`, as
+ * below, which loads the SDK again and finishes the sign-out.
  *
  * Signing out cleanly needs the SDK (`destroyCredentials` revokes the tokens),
  * so if the SDK cannot be loaded, the sign-out can fail and the user stays
@@ -56,7 +67,14 @@ export function signOut(): void {
     // loading, the provider registers its OAuthInfo before this runs (#10).
     const { oAuthInfo } = activePortal;
     identityManager.destroyCredentials();
-    if (oAuthInfo) forgetPersistedSession(oAuthInfo);
+    if (oAuthInfo) {
+      forgetPersistedSession(oAuthInfo);
+    } else {
+      // #30: no provider has registered its OAuthInfo yet (e.g. on a /logout
+      // route), so nothing has restored the stored session and destroyCredentials()
+      // had nothing to end. The provider's next sign-in ends it.
+      signOutOwed = true;
+    }
   };
   signOutOwed = false;
   // Synchronous once a provider has loaded the SDK, so the gate shuts at once.
@@ -71,13 +89,15 @@ export function signOut(): void {
   }
 }
 
-// Set when signOut() could not load the SDK; cleared by the next signOut().
+// Set when signOut() could not end the stored session: its SDK import failed
+// (#22), or no provider had registered its portal yet (#30). Cleared by the
+// next signOut().
 let signOutOwed = false;
 
 /**
- * Ends a stored session that a signOut() whose SDK import failed (#22) asked
- * to end, for sign-in to call once the SDK has loaded and `oAuthInfo` is
- * registered. Returns `null` at once if no sign-out is owed: sign-in must then
+ * Ends a stored session that an earlier signOut() asked to end but could not
+ * (its SDK import failed, #22, or no provider had registered its portal, #30),
+ * for sign-in to call once the SDK has loaded and `oAuthInfo` is registered. Returns `null` at once if no sign-out is owed: sign-in must then
  * not await, or a signOut() queued behind the same import lands before sign-in
  * restores the session, not after (#10). Otherwise resolves to the restored,
  * now destroyed, credential (its token is gone), or to `null` if no session was
