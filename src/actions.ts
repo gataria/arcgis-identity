@@ -44,7 +44,9 @@ export function setActivePortal(portal: ActivePortal): void {
  *   session, before `children` render;
  * - before the provider mounts (e.g. on a `/logout` route): when it mounts;
  * - if the SDK fails to load: when `refresh()` is called from `error`, or the
- *   next time the provider mounts.
+ *   next time the provider mounts;
+ * - if sign-in fails while a session is still stored (`error`): when
+ *   `refresh()` is called, or the next time the provider mounts.
  *
  * Until then, the owed sign-out is kept only in this page and the session
  * stays in storage. A full page load before then loses the sign-out, and the
