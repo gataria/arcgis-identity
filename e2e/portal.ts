@@ -129,6 +129,32 @@ export function childrenRendered(page: Page): Promise<boolean> {
   return page.evaluate(() => window.__host.childrenRendered);
 }
 
+/** Whether `url` is a request to the portal to revoke a session's tokens. */
+function isRevokeRequest(url: string): boolean {
+  return /\/oauth2\/revokeToken\/?$/.test(new URL(url).pathname);
+}
+
+/**
+ * Records the portal's answers to requests to revoke tokens, from now on, for
+ * failure messages: each one's HTTP status and body. The body holds no token,
+ * only `{"success": true}` or an error object (see "/revokeToken" in the
+ * ArcGIS REST API reference). The returned function lists the answers so far.
+ */
+export function recordRevokeAnswers(page: Page): () => Promise<string> {
+  const answers: Promise<string>[] = [];
+  page.on('response', (response) => {
+    if (!isRevokeRequest(response.url())) return;
+    answers.push(
+      response.text().then(
+        // Cut short: a failure message should stay readable whatever comes back.
+        (body) => `HTTP ${response.status()} ${body.replace(/\s+/g, ' ').trim().slice(0, 200)}`,
+        () => `HTTP ${response.status()} (body unreadable)`,
+      ),
+    );
+  });
+  return async () => (answers.length ? (await Promise.all(answers)).join('; ') : 'none seen');
+}
+
 /**
  * Clean-up for the end of a scenario: signs the test account out if the host
  * app is signed in, so runs don't leave live refresh tokens on it. First lets
@@ -149,9 +175,7 @@ export async function signOutIfSignedIn(page: Page): Promise<void> {
     .waitFor({ state: 'attached' })
     .catch(() => {});
   if (!(await signOutButton.isVisible())) return;
-  const revoked = page.waitForResponse((response) =>
-    /\/oauth2\/revokeToken\/?$/.test(new URL(response.url()).pathname),
-  );
+  const revoked = page.waitForResponse((response) => isRevokeRequest(response.url()));
   await signOutButton.click();
   try {
     await revoked;

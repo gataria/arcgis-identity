@@ -24,6 +24,7 @@ import {
   holdTokens,
   portalAcceptsHeldAccessToken,
   portalAcceptsHeldRefreshToken,
+  recordRevokeAnswers,
   setMinutesLeft,
   signIn,
   signOutIfSignedIn,
@@ -254,6 +255,7 @@ test('signOut() ends a persisted session: storage emptied, tokens revoked', asyn
       '(e2e/host/inspect.ts).',
   ).toBe(true);
 
+  const revokeAnswers = recordRevokeAnswers(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
   try {
     await expectStatus(page, 'signedOut');
@@ -268,21 +270,22 @@ test('signOut() ends a persisted session: storage emptied, tokens revoked', asyn
   // portal answers that request with success even for a token it didn't
   // revoke (see "/revokeToken" in the ArcGIS REST API reference). Polled, not
   // asked once, in case the portal takes a moment to apply the revocation.
-  const notRevoked =
-    'signOut() relies on the SDK alone to revoke the tokens: check that destroyCredentials() in signOut() ' +
-    '(src/actions.ts) still sends its request to /oauth2/revokeToken (OAuthCredential.destroy in @arcgis/core).';
-  await expect
-    .poll(() => portalAcceptsHeldRefreshToken(page), {
-      message: `The portal still accepts the refresh token after signOut(). ${notRevoked}`,
-    })
-    .toBe(false);
+  const expectRejected = async (token: string, portalAccepts: () => Promise<boolean>) => {
+    try {
+      await expect.poll(portalAccepts).toBe(false);
+    } catch {
+      throw new Error(
+        `The portal still accepts the ${token} after signOut(). It answered the SDK's revoke request with: ` +
+          `${await revokeAnswers()}. signOut() relies on that request alone to revoke the tokens: if there was ` +
+          'none, check that destroyCredentials() in signOut() (src/actions.ts) still sends it ' +
+          '(OAuthCredential.destroy in @arcgis/core).',
+      );
+    }
+  };
+  await expectRejected('refresh token', () => portalAcceptsHeldRefreshToken(page));
   // The reference also says revoking a refresh token revokes the access
   // tokens issued from it.
-  await expect
-    .poll(() => portalAcceptsHeldAccessToken(page), {
-      message: `The portal still accepts the access token after signOut(). ${notRevoked}`,
-    })
-    .toBe(false);
+  await expectRejected('access token', () => portalAcceptsHeldAccessToken(page));
 
   await expectSignInAtPortal(
     page,
