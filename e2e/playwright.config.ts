@@ -58,6 +58,9 @@ export default defineConfig({
   // scenarios tagged @next-host. They run in Chromium alone: these scenarios
   // depend on which bundler built the host app, not on the browser, and fewer
   // runs mean fewer revoke requests.
+  // `npm run test:portal` runs the chromium project; `npm run test:portal:loaders`
+  // runs the other four, separately, so that one run doesn't send more revoke
+  // requests than the portal accepts in a short time.
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], baseURL: hostUrls.vite } },
     { name: 'firefox', use: { ...devices['Desktop Firefox'], baseURL: hostUrls.vite }, grep: /@every-browser/ },

@@ -40,6 +40,7 @@ import {
   portalAcceptsHeldAccessToken,
   portalAcceptsHeldRefreshToken,
   REVOKE_RATE_LIMITED,
+  REVOKE_RATE_LIMITED_ADVICE,
   recordRevokeAnswers,
   setMinutesLeft,
   signIn,
@@ -304,15 +305,7 @@ test('signOut() ends a persisted session: storage emptied, tokens revoked', asyn
     } catch {
       const answers = await revokeAnswers();
       if (answers.includes(REVOKE_RATE_LIMITED)) {
-        // Around 14: one for each scenario that ends signed in, plus the
-        // sign-outs these scenarios check, and more when the portal signs the
-        // user back in after a reload (#34). Counted from the scenarios, not
-        // measured.
-        throw new Error(
-          'The portal refused to revoke the tokens: it limits how often they can be revoked ("Too many revoke ' +
-            `token attempts", ${REVOKE_RATE_LIMITED}). This is not a package bug. Wait before running the check ` +
-            'again: each full run sends around 14 revoke requests.',
-        );
+        throw new Error(`The portal refused to revoke the tokens. ${REVOKE_RATE_LIMITED_ADVICE}`);
       }
       throw new Error(
         `The portal still accepts the ${token} after signOut(). It answered the SDK's revoke request with: ` +

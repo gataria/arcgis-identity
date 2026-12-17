@@ -63,7 +63,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and every
 
 ### Real-portal check
 
-The unit tests never touch a real portal. `npm run test:portal` does: Playwright builds small host apps, a Vite one (`e2e/host/`) and a Next.js one (`e2e/next-host/`, built once with Turbopack and once with webpack), and opens them in Chromium (one scenario also in Firefox and WebKit; see below), where a test account signs in at the portal's own sign-in page. It runs on a maintainer's machine before each release (see [Releasing a version](#releasing-a-version)), not in CI. It checks:
+The unit tests never touch a real portal. The real-portal check does: Playwright builds small host apps, a Vite one (`e2e/host/`) and a Next.js one (`e2e/next-host/`, built once with Turbopack and once with webpack), and opens them in Chromium (one scenario also in Firefox and WebKit; see below), where a test account signs in at the portal's own sign-in page. It runs on a maintainer's machine before each release (see [Releasing a version](#releasing-a-version)), not in CI. It checks:
 
 - that each host app loads the SDK and sends the browser to the portal's sign-in page;
 - that signing in lands on `authenticated`;
@@ -76,7 +76,7 @@ The unit tests never touch a real portal. `npm run test:portal` does: Playwright
 
 Each scenario that ends signed in to the host app signs the test account out. The expiry-margin scenario can't: it makes a stored record look about to expire, and the refresh token in it stays live on the test account until it really expires. The SDK asks the portal for two weeks, and a portal can set a shorter limit. This only happens because of the test: in real use, the SDK skips a stored record only when its refresh token is already expired or expires within the margin (30 minutes by default), so a token left behind this way expires soon after. The comment on that scenario in `e2e/portal.spec.ts` explains why.
 
-**The portal limits how often tokens can be revoked.** Each sign-out asks the portal to revoke the session's tokens, and a full run sends around 14 such requests. An ArcGIS Enterprise portal has refused them after too many in a short time ("Too many revoke token attempts", `GWM_0020`). The revokeToken reference documents neither the limit nor its window. When this happens, the check fails with a message that says so. It isn't a package bug: wait before running the check again, and don't run it back to back.
+**The portal limits how often tokens can be revoked.** Each sign-out asks the portal to revoke the session's tokens. An ArcGIS Enterprise portal has refused them after too many in a short time ("Too many revoke token attempts", `GWM_0020`). In December 2026 it accepted a run of around 12 requests and refused the last of a run of around 14, both counted from the scenarios. The revokeToken reference documents neither the limit nor its window. So the check runs in two parts: `npm run test:portal` sends around 10 requests, and `npm run test:portal:loaders` sends 4. When the portal refuses one, the check fails with a message that says so, from the scenario or from its clean-up. It isn't a package bug, but a refused clean-up leaves a live refresh token on the test account until it expires. Wait before running the check again, and don't run its two parts back to back.
 
 One-time setup:
 
@@ -85,11 +85,14 @@ One-time setup:
 3. **The settings file:** copy `e2e/.env.example` to `e2e/.env` (gitignored) and fill in the portal URL, the app's client id and the test account. Variables already set in the environment override the file.
 4. **The browsers:** `npx playwright install --with-deps chromium firefox webkit`. On Linux, `--with-deps` installs system libraries and needs `sudo`.
 
-Then run it. Ports 5173, 5174 and 5175 must be free.
+Then run it, in two parts. Ports 5173, 5174 and 5175 must be free.
 
 ```bash
-npm run test:portal
+npm run test:portal          # Chromium, on the Vite build
+npm run test:portal:loaders  # the failed-import scenario in Firefox and WebKit, and on the Next builds
 ```
+
+Leave a while between the two: together they send more revoke requests than the portal has accepted in a short time (below).
 
 Where it can, a failure says what went wrong:
 
@@ -131,7 +134,10 @@ Releases are published by hand from a maintainer's machine.
 
    ```bash
    npm run test:portal
+   npm run test:portal:loaders
    ```
+
+   with a while between them (see [Real-portal check](#real-portal-check)).
 
    It is the only step that runs the package against a real portal and the real SDK. If it fails while the unit tests pass, suspect your setup first, then drift between the SDK and its fake (step 2).
 4. Optionally, preview what would be published (this uploads nothing):

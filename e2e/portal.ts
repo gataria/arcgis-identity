@@ -197,6 +197,12 @@ async function readRevokeAnswer(response: Response): Promise<RevokeAnswer> {
  */
 export const REVOKE_RATE_LIMITED = 'GWM_0020';
 
+/** What a failure message says when the portal refuses a revoke request for too many. */
+export const REVOKE_RATE_LIMITED_ADVICE =
+  `It limits how often tokens can be revoked ("Too many revoke token attempts", ${REVOKE_RATE_LIMITED}). This is ` +
+  'not a package bug. Wait before running the check again, and run its two parts apart (README, "The portal ' +
+  'limits how often tokens can be revoked").';
+
 /**
  * Records the portal's answers to requests to revoke tokens, from now on. The
  * returned function lists the answers so far, for failure messages.
@@ -240,6 +246,13 @@ export async function signOutIfSignedIn(page: Page): Promise<void> {
     throw new Error(
       'Clean-up signed out, but saw no answer to a request to revoke the tokens: the SDK sent none, so a live ' +
         'refresh token may be left on the test account.',
+    );
+  }
+  if (!answer.success && answer.text.includes(REVOKE_RATE_LIMITED)) {
+    throw new Error(
+      'Clean-up signed out, but the portal refused to revoke the tokens, so a live refresh token is left on the ' +
+        `test account. ${REVOKE_RATE_LIMITED_ADVICE} This failure is in clean-up, after the scenario: if it is the ` +
+        'only error, the scenario itself passed.',
     );
   }
   if (!answer.success) {

@@ -29,7 +29,8 @@
     "test:watch": "vitest",
     "prepare": "npm run build",
     "prepublishOnly": "npm run check && npm run typecheck && npm test",
-    "test:portal": "playwright test -c e2e"
+    "test:portal": "playwright test -c e2e --project=chromium",
+    "test:portal:loaders": "playwright test -c e2e --project=firefox --project=webkit --project=next-turbopack --project=next-webpack"
   },
   "peerDependencies": {
     "@arcgis/core": "^4.30.0 || ^5.0.0",
