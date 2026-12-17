@@ -61,11 +61,16 @@ export function setActivePortal(portal: ActivePortal): void {
  * stays in storage. A full page load before then loses the sign-out, and the
  * user stays signed in. So a `/logout` route should call `signOut()`, mount
  * the provider, and leave only once `fallback` shows `signedOut`; by then the
- * stored session is gone, and a full page load is safe. If no session was
- * stored (e.g. the user had already signed out), the provider goes on to sign
- * in as usual and sends the user to the portal's sign-in page instead. If
- * `fallback` shows `error`, the SDK failed to load: offer `refresh()`, as
- * below, which loads the SDK again and finishes the sign-out.
+ * stored session is gone, and a full page load is safe.
+ *
+ * If no session was stored (e.g. the user had already signed out), the
+ * provider goes on to sign in as usual and sends the user to the portal's
+ * sign-in page instead. With an SSO Account, choosing the Identity Provider
+ * there can sign the user straight back in (see above). To show the route's
+ * own page instead, give the provider `signInPrompt="onRequest"`, and leave
+ * once `fallback` shows `signedOut` or `signInRequired`. If `fallback` shows
+ * `error`, the SDK failed to load: offer `refresh()`, as below, which loads
+ * the SDK again and finishes the sign-out.
  *
  * Signing out cleanly needs the SDK (`destroyCredentials` revokes the tokens),
  * so if the SDK cannot be loaded, the sign-out can fail and the user stays
@@ -114,16 +119,31 @@ export function signOut(): void {
 let signOutOwed = false;
 
 /**
- * The provider's getCredential for its portal: reuses a stored session, else
- * starts interactive sign-in. Before getCredential holds a credential, it
+ * The provider's sign-in for its portal. With `prompt` (the default), it calls
+ * getCredential: reuses a stored session, else starts interactive sign-in.
+ * Without it, it calls checkSignInStatus, which also reuses a stored session
+ * and finishes a redirect sign-in the portal has just sent the browser back
+ * from (`_doSignIn` in @arcgis/core identity/IdentityManagerBase.js), but
+ * resolves to `null` rather than starting sign-in.
+ *
+ * Before getCredential holds a credential (checkSignInStatus calls it too), it
  * asks the portal for its server info, reads the stored session, and
  * exchanges its refresh token (`@arcgis/core` identity/IdentityManagerBase.js).
  * A signOut() meanwhile finds no credential to destroy, so it is owed (#36):
  * this ends it as soon as the credential exists, which revokes its refresh
  * token. The credential it resolves to then holds no token.
  */
-export async function restoreSession({ identityManager }: ArcGISSdk, sharingUrl: string): Promise<Credential> {
-  const credential = await identityManager.getCredential(sharingUrl);
+export async function restoreSession(
+  { identityManager }: ArcGISSdk,
+  sharingUrl: string,
+  prompt = true,
+): Promise<Credential | null> {
+  const credential = prompt
+    ? await identityManager.getCredential(sharingUrl)
+    : await identityManager.checkSignInStatus(sharingUrl).catch((cause: unknown) => {
+        if ((cause as { name?: unknown } | null)?.name === 'identity-manager:not-authenticated') return null;
+        throw cause;
+      });
   // Not re-checked whether the caller still owns the session: the user asked
   // to sign out of the page, so it ends even if that sign-in was cleaned up.
   if (signOutOwed) signOut();

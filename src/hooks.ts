@@ -9,12 +9,17 @@ import type { ArcGISTokenRef } from './tokenStore.js';
  *
  * The returned object:
  * - `status`: where the session is (`connecting`, `authorizing`, `authenticated`,
- *   `unauthorized`, `signedOut` or `error`). `children` render only in `authenticated`.
+ *   `unauthorized`, `signedOut`, `signInRequired` or `error`). `children` render
+ *   only in `authenticated`.
  * - `error`: what sign-in or `authorize` threw, set only in `error`.
  * - `signOut()`: signs the user out of this app, on every portal, and drops any persisted session.
  * - `refresh(resourceUrl?)`: refreshes the token for the portal (or `resourceUrl`)
- *   and resolves to it. In `signedOut`, `error` or `unauthorized` it signs in
- *   again instead, re-running `authorize`, and resolves to `null`.
+ *   and resolves to it. In `signedOut`, `signInRequired`, `error` or `unauthorized`
+ *   it signs in again instead, re-running `authorize`, and resolves to `null`.
+ *   With `signInPrompt="onRequest"`, that sign-in doesn't open the portal's
+ *   sign-in page: if no session is stored, it lands in `signInRequired` again.
+ * - `signIn()`: in `signInRequired`, `signedOut` or `error`, reuses a stored
+ *   session, else opens the portal's sign-in page.
  * - `persistencePromptPending`: the user should be asked whether to stay signed
  *   in after the tab closes. The host renders the prompt and answers with
  *   `persist()` (keep the session) or `dismissPersistencePrompt()` (this tab only).

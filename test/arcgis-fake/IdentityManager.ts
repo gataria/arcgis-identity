@@ -9,7 +9,9 @@
  *   else reuses a stored session; else starts sign-in, and with the redirect
  *   flow the page navigates away, so the promise stays pending until the test
  *   signs the user in. `checkSignInStatus` does the same but never starts
- *   sign-in: with no session to hand back it rejects.
+ *   sign-in: with no session to hand back it rejects, with the SDK's
+ *   `identity-manager:not-authenticated` error, which is not an `Error`
+ *   (core/Error.js).
  * - Reusing a stored session takes requests to the portal, each answered on a
  *   later event-loop turn (or when the test answers it, after
  *   `arcgis.holdPortalRequests()`). The first `getCredential` for a portal
@@ -174,6 +176,21 @@ function isValid(record: SessionRecord, info: OAuthInfo): boolean {
   return record.expires > now && (record.expires - now) / 1000 > info.minTimeUntilExpiration * 60;
 }
 
+// From @arcgis/core core/Error.js: the SDK rejects with this, whose `name` is
+// the error's code (e.g. `identity-manager:not-authenticated`, in
+// identity/IdentityManagerBase.js). It is a plain class: not an `Error`.
+class SdkError {
+  readonly type = 'error';
+  constructor(
+    readonly name: string,
+    readonly message: string,
+  ) {}
+
+  toString() {
+    return `[${this.name}]: ${this.message}`;
+  }
+}
+
 function readRecords(storage: Storage): Records {
   return JSON.parse(storage.getItem(STORAGE_KEY) ?? '{}') as Records;
 }
@@ -321,13 +338,14 @@ class FakeIdentityManager {
       credential.nextRefreshError = this.refreshFailure;
       return credential;
     }
-    if (!prompt) throw new Error('identity-manager:not-authenticated');
+    if (!prompt) throw new SdkError('identity-manager:not-authenticated', 'User is not signed in.');
     return new Promise((resolve, reject) => this.pending.push({ url, resolve, reject }));
   }
 
   // From @arcgis/core identity/IdentityManagerBase.js: checkSignInStatus is
   // checkAppAccess, which is getCredential with `prompt: false`, so it never
-  // starts sign-in and rejects if there is no session to hand back. Not
+  // starts sign-in and rejects if there is no session to hand back, with the
+  // name `identity-manager:not-authenticated` (`_doSignIn`). Not
   // modelled: checkAppAccess then validates the token with the portal.
   checkSignInStatus(url: string): Promise<FakeCredential> {
     return this.getCredential(url, { prompt: false });

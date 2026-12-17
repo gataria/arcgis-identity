@@ -68,6 +68,7 @@ export function ArcGISIdentityProvider({
   portalUrl = DEFAULT_PORTAL_URL,
   oauthOptions,
   authorize,
+  signInPrompt = 'immediate',
   fallback,
   children,
 }: ArcGISIdentityProviderProps) {
@@ -88,13 +89,25 @@ export function ArcGISIdentityProvider({
   oauthOptionsRef.current = oauthOptions;
   const authorizeRef = useRef(authorize);
   authorizeRef.current = authorize;
+  const signInPromptRef = useRef(signInPrompt);
+  signInPromptRef.current = signInPrompt;
   const oAuthInfoRef = useRef<OAuthInfo | null>(null);
   // Session Persistence is headless: we say when the choice is owed, the host asks.
   const [persistencePromptPending, setPersistencePromptPending] = useState(false);
-  // Bumped to sign in again (see `refresh`), which re-runs the gate.
-  const [signInAttempt, setSignInAttempt] = useState(0);
+  // The current sign-in attempt. `refresh()` and `signIn()` replace it with a
+  // new object, which re-runs the sign-in effect below: that is how they sign in
+  // again. Every attempt first reuses a stored session, or finishes a redirect
+  // sign-in the portal has just sent the browser back from. If neither applies:
+  // - `prompt: true` (only `signIn()` sets it): the attempt opens the portal's
+  //   sign-in page.
+  // - `prompt: false` (on mount, and from `refresh()`): with `signInPrompt`
+  //   `onRequest`, the attempt lands in `signInRequired` instead. With
+  //   `immediate`, it opens the page anyway.
+  // A change to `appId` or `portalUrl` re-runs the effect with the same attempt.
+  // So after `signIn()`, it may open the portal's page again without another
+  // click. Not reset on purpose: the user asked to sign in (#16).
+  const [signInAttempt, setSignInAttempt] = useState({ prompt: false });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: signInAttempt is unread on purpose; bumping it is what re-runs sign-in (see `refresh`).
   useEffect(() => {
     // Whether this sign-in still owns the session status. Cleared on unmount and
     // when the session ends, so late results (e.g. a slow `authorize`) are ignored.
@@ -162,7 +175,14 @@ export function ArcGISIdentityProvider({
         if (ended || !live) return ended;
       }
       // Reuses a stored session if there is one, else starts interactive sign-in.
-      const credential = await restoreSession(sdk, sharingUrl);
+      const prompt = signInAttempt.prompt || signInPromptRef.current === 'immediate';
+      const credential = await restoreSession(sdk, sharingUrl, prompt);
+      if (!credential) {
+        // `null`: `signInPrompt` is `onRequest`, no session is stored, and no
+        // sign-in was asked for.
+        if (live) setSession({ status: 'signInRequired' });
+        return null;
+      }
       // #36: a signOut() while restoring has ended it: the `.then` below sees
       // the token is gone.
       if (!credential.token) return credential;
@@ -217,14 +237,19 @@ export function ArcGISIdentityProvider({
       error,
       signOut,
       refresh: (resourceUrl = sharingUrl) => {
-        if (status === 'signedOut' || status === 'error' || status === 'unauthorized') {
+        if (status === 'signedOut' || status === 'signInRequired' || status === 'error' || status === 'unauthorized') {
           // No live session to refresh: re-establish identity instead. Sign-in
           // restarts and the gate runs again; the session reports the outcome.
           setSession({ status: 'connecting' });
-          setSignInAttempt((attempt) => attempt + 1);
+          setSignInAttempt({ prompt: false });
           return Promise.resolve(null);
         }
         return refreshToken(resourceUrl);
+      },
+      signIn: () => {
+        if (status !== 'signInRequired' && status !== 'signedOut' && status !== 'error') return;
+        setSession({ status: 'connecting' });
+        setSignInAttempt({ prompt: true });
       },
       persistencePromptPending,
       persist: () => {
