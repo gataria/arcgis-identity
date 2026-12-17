@@ -25,9 +25,12 @@ export const env = {
 };
 
 /**
- * Where the host app is served. Keep the port in sync with `preview.port` in
- * host/vite.config.ts. The OAuth app's registered redirect URL must be this
- * URL or a prefix of it: the portal accepts any redirect_uri that extends a
- * registered one.
+ * Where each host app is served. Keep the Vite port in sync with
+ * `preview.port` in host/vite.config.ts. Each URL is a redirect URL of the
+ * OAuth app (README, "Real-portal check", setup step 2).
  */
-export const hostUrl = 'http://localhost:5173';
+export const hostUrls = {
+  vite: 'http://localhost:5173',
+  nextTurbopack: 'http://localhost:5174',
+  nextWebpack: 'http://localhost:5175',
+};

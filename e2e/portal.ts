@@ -1,12 +1,17 @@
-import { expect, type Page, type Response, type Route } from '@playwright/test';
-import { env, hostUrl } from './env.js';
+import { type APIResponse, expect, type Locator, type Page, type Response, type Route, test } from '@playwright/test';
+import { env } from './env.js';
 import type { RecordReport, StorageName } from './host/inspect.js';
 
-const hostOrigin = new URL(hostUrl).origin;
+/** The origin of the host app the running test's project opens: its `baseURL`. */
+function hostOrigin(): string {
+  const { baseURL } = test.info().project.use;
+  if (!baseURL) throw new Error('This project has no baseURL: set one in e2e/playwright.config.ts.');
+  return new URL(baseURL).origin;
+}
 
 /** Whether `url` is one of the portal's OAuth pages (sign-in, consent), off the host app. */
-function atPortal(url: URL): boolean {
-  return url.origin !== hostOrigin && url.pathname.includes('/oauth2/');
+function atPortal(url: URL, origin: string): boolean {
+  return url.origin !== origin && url.pathname.includes('/oauth2/');
 }
 
 /**
@@ -24,26 +29,17 @@ export async function describePage(page: Page): Promise<string> {
 }
 
 /**
- * Opens the host app with nothing stored, signs the test account in on the
- * portal's sign-in page, and waits to be sent back. `keepSignedIn` ticks the
- * portal's own "Keep me signed in" first.
+ * Opens the host app with nothing stored and waits for it to send the browser
+ * to the portal's sign-in form. Returns the form's username field.
  */
-export async function signIn(page: Page, { keepSignedIn = false } = {}): Promise<void> {
+export async function openSignInForm(page: Page): Promise<Locator> {
+  const origin = hostOrigin();
   await page.goto('/');
   try {
-    await page.waitForURL(atPortal);
+    await page.waitForURL((url) => atPortal(url, origin));
   } catch {
     throw new Error(`The host app did not send the browser to the portal's sign-in page. ${await describePage(page)}`);
   }
-  // The sign-in page's element ids this helper relies on, as arcgis.com and an
-  // ArcGIS Enterprise portal served them in December 2026. If a portal renames
-  // one, update it here:
-  // - `#user_username` and `#user_password`: the username and password fields
-  //   (`signOutIfSignedIn` also looks for `#user_username`);
-  // - `#persistUser`: the "Keep me signed in" checkbox;
-  // - `#signIn`: the form's submit button;
-  // - `#loginTitle`: the header of the collapsed "ArcGIS login" accordion, on a
-  //   portal that also offers SSO (see below).
   const username = page.locator('#user_username');
   try {
     await username.waitFor({ state: 'attached' });
@@ -52,6 +48,26 @@ export async function signIn(page: Page, { keepSignedIn = false } = {}): Promise
     // redirect URL the OAuth app doesn't have registered.
     throw new Error(`The portal showed no sign-in form. ${await describePage(page)}`);
   }
+  return username;
+}
+
+/**
+ * Opens the host app with nothing stored, signs the test account in on the
+ * portal's sign-in page, and waits to be sent back. `keepSignedIn` ticks the
+ * portal's own "Keep me signed in" first.
+ */
+export async function signIn(page: Page, { keepSignedIn = false } = {}): Promise<void> {
+  const origin = hostOrigin();
+  const username = await openSignInForm(page);
+  // The sign-in page's element ids this helper relies on, as arcgis.com and an
+  // ArcGIS Enterprise portal served them in December 2026. If a portal renames
+  // one, update it here:
+  // - `#user_username` and `#user_password`: the username and password fields
+  //   (`openSignInForm` and `signOutIfSignedIn` also look for `#user_username`);
+  // - `#persistUser`: the "Keep me signed in" checkbox;
+  // - `#signIn`: the form's submit button;
+  // - `#loginTitle`: the header of the collapsed "ArcGIS login" accordion, on a
+  //   portal that also offers SSO (see below).
   // A portal that also offers SSO folds the form into a collapsed "ArcGIS
   // login" accordion: open it by clicking its header, as a user would.
   if (!(await username.isVisible())) await page.locator('#loginTitle').click();
@@ -69,7 +85,7 @@ export async function signIn(page: Page, { keepSignedIn = false } = {}): Promise
   }
   await page.locator('#signIn').click();
   try {
-    await page.waitForURL((url) => url.origin === hostOrigin);
+    await page.waitForURL((url) => url.origin === origin);
   } catch {
     throw new Error(
       'Signing in at the portal did not return to the host app. Does the test account need MFA or SSO, ' +
@@ -85,10 +101,11 @@ export async function signIn(page: Page, { keepSignedIn = false } = {}): Promise
  * has its own login cookie can redirect straight back without showing a page.
  */
 export function countPortalTrips(page: Page): () => number {
+  const origin = hostOrigin();
   let trips = 0;
   page.on('request', (request) => {
     const url = new URL(request.url());
-    if (url.origin !== hostOrigin && /\/oauth2\/authorize\/?$/.test(url.pathname)) trips++;
+    if (url.origin !== origin && /\/oauth2\/authorize\/?$/.test(url.pathname)) trips++;
   });
   return () => trips;
 }
@@ -234,17 +251,47 @@ export async function signOutIfSignedIn(page: Page): Promise<void> {
 }
 
 /**
- * The chunks of the host app's production build that `loadSdk` imports, one
- * per SDK module in src/sdk.ts, as Vite 8 named them in December 2026. The
- * hash after the name changes with every build.
+ * How to recognise the SDK's chunks in a host app's production build, whichever
+ * bundler made it: by the class names the SDK's identity modules register
+ * (`@subclass` in @arcgis/core identity/IdentityManager.js and
+ * identity/OAuthInfo.js), which survive minification. File names won't do:
+ * Turbopack names chunks by a hash alone. config.js, the third module
+ * `loadSdk` imports, isn't looked for: blocking these two already makes the
+ * import fail. If none match, check whether the SDK renamed these classes.
  */
-const SDK_CHUNK = /\/assets\/(IdentityManager|OAuthInfo|config)-[\w-]+\.js$/;
+const SDK_CLASS_NAMES = ['esri.identity.IdentityManager', 'esri.identity.OAuthInfo'];
+
+/**
+ * Routes the host app's scripts through `onSdkChunk` when they hold one of
+ * the SDK's modules, and lets the rest through. Returns the route's matcher and
+ * handler, for `page.unroute`, and the SDK chunks' URLs seen so far.
+ */
+async function routeSdkChunks(page: Page, onSdkChunk: (route: Route, response: APIResponse) => Promise<void>) {
+  const origin = hostOrigin();
+  const urls = new Set<string>();
+  const isHostScript = (url: URL) => url.origin === origin && url.pathname.endsWith('.js');
+  const handler = async (route: Route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    if (!SDK_CLASS_NAMES.some((name) => body.includes(name))) return route.fulfill({ response });
+    urls.add(route.request().url());
+    return onSdkChunk(route, response);
+  };
+  await page.route(isHostScript, handler);
+  return { urls, unroute: () => page.unroute(isHostScript, handler) };
+}
+
+/** Counts the SDK chunks the host app downloads, from now on. */
+export async function countSdkChunks(page: Page): Promise<() => number> {
+  const { urls } = await routeSdkChunks(page, (route, response) => route.fulfill({ response }));
+  return () => urls.size;
+}
 
 export interface SdkChunks {
   /**
    * How many requests for the SDK's chunks were blocked so far. More than none
-   * shows `SDK_CHUNK` still matches the build's chunks: if it doesn't, the SDK
-   * loads and nothing fails.
+   * shows `SDK_CLASS_NAMES` still finds the build's SDK chunks: if it doesn't,
+   * the SDK loads and nothing fails.
    */
   blocked(): number;
   /** Lets requests for the SDK's chunks through again, and starts counting them. */
@@ -261,18 +308,16 @@ export interface SdkChunks {
 export async function blockSdkChunks(page: Page): Promise<SdkChunks> {
   let blocked = 0;
   let requested = 0;
-  const isSdkChunk = (url: URL) => url.origin === hostOrigin && SDK_CHUNK.test(url.pathname);
-  const block = (route: Route) => {
+  const { urls, unroute } = await routeSdkChunks(page, (route) => {
     blocked++;
     return route.abort('internetdisconnected');
-  };
-  await page.route(isSdkChunk, block);
+  });
   return {
     blocked: () => blocked,
     unblock: async () => {
-      await page.unroute(isSdkChunk, block);
+      await unroute();
       page.on('request', (request) => {
-        if (isSdkChunk(new URL(request.url()))) requested++;
+        if (urls.has(request.url())) requested++;
       });
     },
     requestedSinceUnblock: () => requested,

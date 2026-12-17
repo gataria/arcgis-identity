@@ -63,8 +63,9 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and every
 
 ### Real-portal check
 
-The unit tests never touch a real portal. `npm run test:portal` does: Playwright builds a small host app (`e2e/host/`) and opens it in Chromium (one scenario also in Firefox and WebKit; see below), where a test account signs in at the portal's own sign-in page. It runs on a maintainer's machine before each release (see [Releasing a version](#releasing-a-version)), not in CI. It checks:
+The unit tests never touch a real portal. `npm run test:portal` does: Playwright builds small host apps, a Vite one (`e2e/host/`) and a Next.js one (`e2e/next-host/`, built once with Turbopack and once with webpack), and opens them in Chromium (one scenario also in Firefox and WebKit; see below), where a test account signs in at the portal's own sign-in page. It runs on a maintainer's machine before each release (see [Releasing a version](#releasing-a-version)), not in CI. It checks:
 
+- that each host app loads the SDK and sends the browser to the portal's sign-in page;
 - that signing in lands on `authenticated`;
 - that the SDK still stores sessions the way Session Persistence expects (#28): where and in what shape it saves a session record, which stored records it restores, and the record "Keep me signed in" leaves behind;
 - that a session kept with `persist()` survives a reload;
@@ -80,11 +81,11 @@ Each scenario that ends signed in to the host app signs the test account out. Th
 One-time setup:
 
 1. **A test account** on the portal with an ArcGIS login (username and password). Automation can't get past MFA or an SSO sign-in, so the account must use neither. Make it a dedicated account with access to nothing that matters: the check types its password into the portal's sign-in page, and a failed run can leave the password in `e2e/test-results/` (see below).
-2. **An OAuth app** (OAuth 2.0 credentials for user authentication) on the same portal, with `http://localhost:5173` as a redirect URL. The portal accepts any redirect URL that starts with a registered one.
+2. **An OAuth app** (OAuth 2.0 credentials for user authentication) on the same portal, with one redirect URL per host app: `http://localhost:5173` (Vite), `http://localhost:5174` (Next.js, Turbopack build) and `http://localhost:5175` (Next.js, webpack build).
 3. **The settings file:** copy `e2e/.env.example` to `e2e/.env` (gitignored) and fill in the portal URL, the app's client id and the test account. Variables already set in the environment override the file.
 4. **The browsers:** `npx playwright install --with-deps chromium firefox webkit`. On Linux, `--with-deps` installs system libraries and needs `sudo`.
 
-Then run it. Port 5173 must be free.
+Then run it. Ports 5173, 5174 and 5175 must be free.
 
 ```bash
 npm run test:portal
