@@ -6,6 +6,7 @@ import { ArcGISIdentityProvider, useArcgisIdentity, useArcgisTokenValue } from '
 export interface HostSettings {
   appId: string;
   portalUrl: string;
+  signInPrompt?: 'immediate' | 'onRequest';
 }
 
 function Status({ status }: { status: string }) {
@@ -44,16 +45,29 @@ function TryAgain() {
   );
 }
 
-export function App({ appId, portalUrl }: HostSettings) {
+// What a host app offers on `signInRequired` (#16): `signIn()` sends the
+// browser to the portal's sign-in page.
+function SignInButton() {
+  const { signIn } = useArcgisIdentity();
+  return (
+    <button type="button" onClick={signIn}>
+      Sign in
+    </button>
+  );
+}
+
+export function App({ appId, portalUrl, signInPrompt }: HostSettings) {
   return (
     <ArcGISIdentityProvider
       appId={appId}
       portalUrl={portalUrl}
+      signInPrompt={signInPrompt}
       fallback={({ status, error }) => (
         <main>
           <Status status={status} />
           {error && <p data-testid="error">{error.message}</p>}
           {status === 'error' && <TryAgain />}
+          {status === 'signInRequired' && <SignInButton />}
         </main>
       )}
     >
