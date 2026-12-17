@@ -94,6 +94,21 @@ export function countPortalTrips(page: Page): () => number {
 }
 
 /**
+ * Counts the page's loads, from now on: its main frame's requests for a new
+ * document, such as a reload or a trip to the portal. Changes within the same
+ * document (`history.pushState`, a new `#hash`) don't count. The failed-import
+ * scenario (#31) uses it to show that `refresh()` signed in again without
+ * reloading the page, since a reload would import the SDK afresh anyway.
+ */
+export function countPageLoads(page: Page): () => number {
+  let loads = 0;
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) loads++;
+  });
+  return () => loads;
+}
+
+/**
  * This app's record in the SDK's storage entry, as the host app reports it:
  * its shape and whether `holdsSession` accepts it, never its values.
  */
@@ -235,17 +250,17 @@ export interface SdkChunks {
   /** Lets requests for the SDK's chunks through again, and starts counting them. */
   unblock(): Promise<void>;
   /**
-   * How many requests for the SDK's chunks went through since `unblock`. None,
+   * How many requests for the SDK's chunks the page made since `unblock`. None,
    * after `refresh()`, means the browser kept the failed import instead of
    * downloading it again.
    */
-  loadedSinceUnblock(): number;
+  requestedSinceUnblock(): number;
 }
 
 /** Blocks the host app's requests for the SDK's chunks, from now on, as if the network failed. */
 export async function blockSdkChunks(page: Page): Promise<SdkChunks> {
   let blocked = 0;
-  let loaded = 0;
+  let requested = 0;
   const isSdkChunk = (url: URL) => url.origin === hostOrigin && SDK_CHUNK.test(url.pathname);
   const block = (route: Route) => {
     blocked++;
@@ -256,11 +271,11 @@ export async function blockSdkChunks(page: Page): Promise<SdkChunks> {
     blocked: () => blocked,
     unblock: async () => {
       await page.unroute(isSdkChunk, block);
-      page.on('requestfinished', (request) => {
-        if (isSdkChunk(new URL(request.url()))) loaded++;
+      page.on('request', (request) => {
+        if (isSdkChunk(new URL(request.url()))) requested++;
       });
     },
-    loadedSinceUnblock: () => loaded,
+    requestedSinceUnblock: () => requested,
   };
 }
 

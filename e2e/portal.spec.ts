@@ -25,6 +25,7 @@ import { shapeOf } from './host/inspect.js';
 import {
   blockSdkChunks,
   childrenRendered,
+  countPageLoads,
   countPortalTrips,
   describePage,
   expectStatus,
@@ -363,29 +364,41 @@ test('a failed SDK import loads again on refresh(), without a reload (#31)', { t
 
   await sdkChunks.unblock();
   const trips = countPortalTrips(page);
-  const documentBefore = await page.evaluate(() => performance.timeOrigin);
+  const pageLoads = countPageLoads(page);
   await page.getByRole('button', { name: 'Try again' }).click();
-  const where = `${browserName} ${browser.version()}`;
+  const wentToPortal =
+    'refresh() went back to the portal instead of restoring the stored session: check `restoreSession` and the ' +
+    'sign-in effect in src/ArcGISIdentityProvider.tsx.';
   try {
     await expectStatus(page, 'authenticated');
   } catch (error) {
-    if (sdkChunks.loadedSinceUnblock() === 0) {
+    // Checked first, as a trip to the portal is the likelier cause. It means
+    // `refresh()` didn't restore the stored session. The trip is also a page
+    // load that imports the SDK afresh, so it hides whether the failed import
+    // was retried. It can stop at the portal's sign-in form, short of
+    // `authenticated`. Without this check, the failure would say only that the
+    // provider didn't get there, or blame the browser.
+    if (trips() > 0) throw new Error(wentToPortal);
+    if (sdkChunks.requestedSinceUnblock() === 0) {
+      const browserLabel = `${browserName} ${browser.version()}`;
       throw new Error(
-        `refresh() did not load the SDK again: ${where} requested none of its chunks after the failed import. ` +
-          'The package imports again (src/sdkImportFailure.test.tsx), so the browser kept the failed import, ' +
-          "likely because it doesn't ship whatwg/html#10327. This is not a package bug. Add the browser to the " +
-          'README\'s "What the failed-import scenario covers": its users recover from a failed SDK download only ' +
-          `by reloading the page. Then mark the scenario as an expected failure there, with test.fail(browserName ` +
-          `=== '${browserName}') in the scenario, so the check passes and tells you if the browser starts retrying.`,
+        `refresh() did not load the SDK again: ${browserLabel} requested none of its chunks after the failed ` +
+          'import. The package imports again (src/sdkImportFailure.test.tsx), so the browser kept the failed ' +
+          "import, likely because it doesn't ship whatwg/html#10327. This is not a package bug. Add the browser " +
+          'to the README\'s "What the failed-import scenario covers": its users recover from a failed SDK ' +
+          'download only by reloading the page. Then mark the scenario as an expected failure in that browser, ' +
+          `with test.fail(browserName === '${browserName}') at the top of the scenario in e2e/portal.spec.ts, so ` +
+          'the check passes and tells you if the browser starts retrying.',
       );
     }
     throw error;
   }
-  expect(trips(), 'refresh() went back to the portal instead of restoring the stored session.').toBe(0);
+  expect(trips(), wentToPortal).toBe(0);
   expect(
-    await page.evaluate(() => performance.timeOrigin),
-    'The page reloaded during refresh(): sign-in completed only because the reload imported the SDK afresh.',
-  ).toBe(documentBefore);
+    pageLoads(),
+    'The page reloaded during refresh(): sign-in completed only because the reload imported the SDK afresh. ' +
+      'refresh() from `error` should sign in again in place: check `refresh` in src/ArcGISIdentityProvider.tsx.',
+  ).toBe(0);
 });
 
 test('signOut() before the provider mounts, on a /logout route, ends a persisted session (#30)', async ({ page }) => {
