@@ -423,6 +423,29 @@ describe('token access', () => {
     expect(screen.getByTestId('status').textContent).toBe('authenticated');
   });
 
+  it('refresh() after signing out twice restores a session stored since (e.g. by another tab)', async () => {
+    let session: ReturnType<typeof useArcgisIdentity> | undefined;
+    function Probe() {
+      session = useArcgisIdentity();
+      return <p data-testid="status">{session.status}</p>;
+    }
+    arcgis.hasStoredSession('token-1', { persisted: true });
+    render(
+      <ArcGISIdentityProvider appId="app-123" fallback={() => <Probe />}>
+        <Probe />
+      </ArcGISIdentityProvider>,
+    );
+    await arcgis.settle();
+    await act(async () => session?.signOut());
+    await act(async () => session?.signOut()); // e.g. a double click
+    expect(screen.getByTestId('status').textContent).toBe('signedOut');
+
+    arcgis.hasStoredSession('token-2', { persisted: true });
+    await act(async () => void session?.refresh());
+    await arcgis.settle();
+    expect(screen.getByTestId('status').textContent).toBe('authenticated');
+  });
+
   it('throws when the token hooks are used outside the provider', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     function RefProbe() {

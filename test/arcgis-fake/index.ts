@@ -5,7 +5,11 @@
 import { act } from '@testing-library/react';
 import { vi } from 'vitest';
 import esriConfig from './config.js';
-import identityManager, { type FakeCredential } from './IdentityManager.js';
+import identityManager, {
+  type FakeCredential,
+  revokedRefreshTokens,
+  SESSION_REFRESH_TOKEN,
+} from './IdentityManager.js';
 
 export { sessionRecord } from './IdentityManager.js';
 
@@ -62,6 +66,7 @@ export const arcgis = {
     { persisted = false, refreshesTo = null as string | null, expires = undefined as number | null | undefined } = {},
   ) {
     identityManager.storedToken = token;
+    identityManager.storedRecordUnwritten = true;
     identityManager.storedIn = persisted ? localStorage : sessionStorage;
     identityManager.storedTokenRefreshesTo = refreshesTo;
     identityManager.storedExpires = expires;
@@ -103,8 +108,32 @@ export const arcgis = {
     const pending = identityManager.pending.shift();
     if (!pending) throw new Error('No sign-in is in progress');
     identityManager.saveSignInRecords(keepSignedIn);
-    pending.resolve(identityManager.addCredential(token, pending.url));
+    const credential = identityManager.addCredential(token, pending.url);
+    credential.sessionRefreshToken = SESSION_REFRESH_TOKEN;
+    pending.resolve(credential);
     await settle();
+  },
+
+  /**
+   * From now on, requests the SDK makes to the portal while restoring a
+   * session wait until `answerPortalRequest()` answers them, one at a time.
+   * Lets a test act between them (see `restoreOrSignIn` in the fake).
+   */
+  holdPortalRequests() {
+    identityManager.holdingPortalRequests = true;
+  },
+
+  /** The portal answers the oldest held request. */
+  async answerPortalRequest() {
+    const answer = identityManager.heldPortalRequests.shift();
+    if (!answer) throw new Error('No portal request is held');
+    answer();
+    await settle();
+  },
+
+  /** Refresh tokens the SDK has revoked with the portal, oldest first. */
+  get revokedRefreshTokens() {
+    return revokedRefreshTokens;
   },
 
   /** Interactive sign-in fails (e.g. user aborted the popup). */

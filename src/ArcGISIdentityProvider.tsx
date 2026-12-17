@@ -1,6 +1,14 @@
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_PORTAL_URL, endOwedSignOut, refreshToken, setActivePortal, sharingUrlOf, signOut } from './actions.js';
+import {
+  DEFAULT_PORTAL_URL,
+  endOwedSignOut,
+  refreshToken,
+  restoreSession,
+  setActivePortal,
+  sharingUrlOf,
+  signOut,
+} from './actions.js';
 import { type ArcGISIdentitySession, SessionContext, TokenContext } from './context.js';
 import { isTabOnly, persistSession } from './persistence.js';
 import { loadSdk } from './sdk.js';
@@ -154,7 +162,10 @@ export function ArcGISIdentityProvider({
         if (ended || !live) return ended;
       }
       // Reuses a stored session if there is one, else starts interactive sign-in.
-      const credential = await identityManager.getCredential(sharingUrl);
+      const credential = await restoreSession(sdk, sharingUrl);
+      // #36: a signOut() while restoring has ended it: the `.then` below sees
+      // the token is gone.
+      if (!credential.token) return credential;
       // A stored session's token may have expired: refresh it before the gate
       // sees it. If that fails, carry on; the SDK keeps refreshing on its own.
       await credential.refreshToken()?.catch(() => {});
