@@ -50,6 +50,25 @@ What the user saw at their next sign-in, checked by hand in December 2026 (#34):
 - With an ArcGIS login (username and password), on ArcGIS Online and ArcGIS Enterprise: the portal showed its sign-in form again, whether or not the user had ticked "Keep me signed in".
 - With an SSO account, tried on ArcGIS Enterprise only: the portal showed its sign-in form too, but choosing the identity provider there signed the user straight in, without asking for a password. That's common with SSO: one sign-in at the identity provider usually covers every app that uses it.
 
+### A `/logout` route
+
+A `/logout` route calls `signOut()` as it loads, then mounts the provider, which finishes the sign-out. `signOut()`'s JSDoc says why the route must wait for it.
+
+Give the provider `signInPrompt="onRequest"` on that route, even if the rest of the app keeps the default, `"immediate"`. The provider reads the prop each time it signs in, so it can depend on the route:
+
+```tsx
+<ArcGISIdentityProvider
+  appId="..."
+  signInPrompt={isLogoutRoute ? 'onRequest' : 'immediate'}
+  fallback={Fallback}
+>
+```
+
+On that route:
+
+- **Treat `signedOut` and `signInRequired` the same**: both mean the user is signed out. `signedOut` means a stored session has just ended. `signInRequired` means none was stored, e.g. the user had already signed out. With `"immediate"`, that second case sends the user to the portal's sign-in page instead, where an SSO Account can be signed straight back in.
+- **Don't call `signIn()` there.** After sign-in, the portal sends the browser back to the page sign-in started from. Here that's `/logout`, which signs the user out again as it loads. Link to the app's root instead, where it signs in as usual.
+
 ## Developing
 
 ```bash
