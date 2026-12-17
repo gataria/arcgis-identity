@@ -377,7 +377,7 @@ test('a failed SDK import loads again on refresh(), without a reload (#31)', { t
     // load that imports the SDK afresh, so it hides whether the failed import
     // was retried. It can stop at the portal's sign-in form, short of
     // `authenticated`. Without this check, the failure would say only that the
-    // provider didn't get there, or blame the browser.
+    // provider didn't get there, not why or where to fix it.
     if (trips() > 0) throw new Error(wentToPortal);
     if (sdkChunks.requestedSinceUnblock() === 0) {
       const browserLabel = `${browserName} ${browser.version()}`;
