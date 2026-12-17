@@ -13,17 +13,16 @@
 // behind (a stored session, an unrevoked token, or rendered `children`) and,
 // like the persistence scenarios, where to fix it.
 //
-// The failed-import scenario (#31) checks that `refresh()` from `error` loads
-// the SDK again once its chunks download, without a reload. Whether a failed
-// import() is retried is up to the browser (the host app is a Vite build, which
-// uses native import()), so this scenario alone also runs in Firefox and WebKit
-// (`@every-browser`, see playwright.config.ts).
+// The failed-import scenario (#31, #40) checks that `refresh()` from `error`
+// loads the SDK again once its chunks download, without a reload. Whether a
+// failed download is tried again is up to the browser and the bundler, not the
+// package. So it also runs on the two Next builds (`@next-host`), and the
+// Vite build, whose native import() leaves it to the browser, also runs it
+// in Firefox and WebKit (`@every-browser`, see playwright.config.ts).
 //
 // The smoke test (#42) checks that a host app loads the SDK, that
 // SDK_CLASS_NAMES finds its chunks, and that the app sends the browser to the
-// portal's sign-in page, without signing in. So far it is the only scenario
-// the Next host app runs, once built with Turbopack and once with webpack
-// (`@next-host`, see playwright.config.ts). It also runs on the Vite host.
+// portal's sign-in page, without signing in. It runs on all three builds.
 import { expect, type Page, test } from '@playwright/test';
 import { sessionRecord, spentSignInRecord } from '../test/arcgis-fake/IdentityManager.js';
 import { env } from './env.js';
@@ -41,6 +40,7 @@ import {
   portalAcceptsHeldAccessToken,
   portalAcceptsHeldRefreshToken,
   REVOKE_RATE_LIMITED,
+  REVOKE_RATE_LIMITED_ADVICE,
   recordRevokeAnswers,
   setMinutesLeft,
   signIn,
@@ -305,15 +305,7 @@ test('signOut() ends a persisted session: storage emptied, tokens revoked', asyn
     } catch {
       const answers = await revokeAnswers();
       if (answers.includes(REVOKE_RATE_LIMITED)) {
-        // Around a dozen: one for each scenario that ends signed in, plus the
-        // sign-outs these scenarios check, and more when the portal signs the
-        // user back in after a reload (#34). Counted from the scenarios, not
-        // measured.
-        throw new Error(
-          'The portal refused to revoke the tokens: it limits how often they can be revoked ("Too many revoke ' +
-            `token attempts", ${REVOKE_RATE_LIMITED}). This is not a package bug. Wait before running the check ` +
-            'again: each full run sends around a dozen revoke requests.',
-        );
+        throw new Error(`The portal refused to revoke the tokens. ${REVOKE_RATE_LIMITED_ADVICE}`);
       }
       throw new Error(
         `The portal still accepts the ${token} after signOut(). It answered the SDK's revoke request with: ` +
@@ -358,68 +350,88 @@ test('signOut() while the provider is `connecting` ends a persisted session (#10
   await expectNoStoredSession(page, 'while `connecting`', bug);
 });
 
-test('a failed SDK import loads again on refresh(), without a reload (#31)', { tag: '@every-browser' }, async ({
-  page,
-  browser,
-  browserName,
-}) => {
-  // Signs in with "Keep me signed in" first, so `refresh()` can restore the
-  // stored session. With nothing stored, it would go to the portal. That trip
-  // is itself a page load that imports the SDK afresh, so it couldn't show
-  // whether the failed import was retried.
-  await signIn(page, { keepSignedIn: true });
-  await expectStatus(page, 'authenticated');
-
-  const sdkChunks = await blockSdkChunks(page);
-  await page.reload();
-  try {
-    await expect.poll(sdkChunks.blocked).toBeGreaterThan(0);
-  } catch {
-    throw new Error(
-      "The reload requested none of the SDK's chunks: has the SDK renamed the classes in SDK_CLASS_NAMES " +
-        '(e2e/portal.ts)?',
-    );
-  }
-  await expectStatus(page, 'error');
-
-  await sdkChunks.unblock();
-  const trips = countPortalTrips(page);
-  const pageLoads = countPageLoads(page);
-  await page.getByRole('button', { name: 'Try again' }).click();
-  const wentToPortal =
-    'refresh() went back to the portal instead of restoring the stored session: check `restoreSession` and the ' +
-    'sign-in effect in src/ArcGISIdentityProvider.tsx.';
-  try {
+test(
+  'a failed SDK import loads again on refresh(), without a reload (#31)',
+  { tag: ['@every-browser', '@next-host'] },
+  async ({ page, browser, browserName }, testInfo) => {
+    // Signs in with "Keep me signed in" first, so `refresh()` can restore the
+    // stored session. With nothing stored, it would go to the portal. That trip
+    // is itself a page load that imports the SDK afresh, so it couldn't show
+    // whether the failed import was retried.
+    await signIn(page, { keepSignedIn: true });
     await expectStatus(page, 'authenticated');
-  } catch (error) {
-    // Checked first, as a trip to the portal is the likelier cause. It means
-    // `refresh()` didn't restore the stored session. The trip is also a page
-    // load that imports the SDK afresh, so it hides whether the failed import
-    // was retried. It can stop at the portal's sign-in form, short of
-    // `authenticated`. Without this check, the failure would say only that the
-    // provider didn't get there, not why or where to fix it.
-    if (trips() > 0) throw new Error(wentToPortal);
-    if (sdkChunks.requestedSinceUnblock() === 0) {
-      const browserLabel = `${browserName} ${browser.version()}`;
+
+    const sdkChunks = await blockSdkChunks(page);
+    await page.reload();
+    try {
+      await expect.poll(sdkChunks.blocked).toBeGreaterThan(0);
+    } catch {
       throw new Error(
-        `refresh() did not load the SDK again: ${browserLabel} requested none of its chunks after the failed ` +
-          'import. The package imports again (src/sdkImportFailure.test.tsx), so the browser kept the failed ' +
-          "import, likely because it doesn't ship whatwg/html#10327. This is not a package bug. Add the browser " +
-          'to the README\'s "What the failed-import scenario covers": its users recover from a failed SDK ' +
-          'download only by reloading the page. Then mark the scenario as an expected failure in that browser, ' +
-          `with test.fail(browserName === '${browserName}') at the top of the scenario in e2e/portal.spec.ts, so ` +
-          'the check passes and tells you if the browser starts retrying.',
+        "The reload requested none of the SDK's chunks: has the SDK renamed the classes in SDK_CLASS_NAMES " +
+          '(e2e/portal.ts)?',
       );
     }
-    throw error;
-  }
-  expect(trips(), wentToPortal).toBe(0);
-  expect(
-    pageLoads(),
-    'The page reloaded during refresh(): sign-in completed only because the reload imported the SDK afresh. ' +
-      'refresh() from `error` should sign in again in place: check `refresh` in src/ArcGISIdentityProvider.tsx.',
-  ).toBe(0);
-});
+    await expectStatus(page, 'error');
+
+    await sdkChunks.unblock();
+    const trips = countPortalTrips(page);
+    const pageLoads = countPageLoads(page);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    const wentToPortal =
+      'refresh() went back to the portal instead of restoring the stored session: check `restoreSession` and the ' +
+      'sign-in effect in src/ArcGISIdentityProvider.tsx.';
+    try {
+      await expectStatus(page, 'authenticated');
+    } catch (error) {
+      // Checked first, as a trip to the portal is the likelier cause. It means
+      // `refresh()` didn't restore the stored session. The trip is also a page
+      // load that imports the SDK afresh, so it hides whether the failed import
+      // was retried. It can stop at the portal's sign-in form, short of
+      // `authenticated`. Without this check, the failure would say only that the
+      // provider didn't get there, not why or where to fix it.
+      if (trips() > 0) throw new Error(wentToPortal);
+      if (sdkChunks.requestedSinceUnblock() === 0) {
+        // By project, not browser: the Next projects run in Chromium too.
+        const project = testInfo.project.name;
+        const notAPackageBug = 'This is not a package bug: the package imports again (src/sdkImportFailure.test.tsx).';
+        const whatToDoNext = (culprit: 'browser' | 'build') =>
+          `- What to do next: mark the scenario as an expected failure ${culprit === 'browser' ? 'in' : 'for'} the ` +
+          `${culprit}, with test.fail(testInfo.project.name === '${project}') at the top of the scenario in ` +
+          `e2e/portal.spec.ts. The check then passes and tells you if the ${culprit} starts retrying.`;
+        if (project.startsWith('next-')) {
+          throw new Error(
+            [
+              `refresh() did not load the SDK again: the ${project} build of the Next host app requested none of its ` +
+                `chunks after the failed import. ${notAPackageBug}`,
+              "- Who kept the failed chunk: the build's chunk loader or the browser. If Chromium loaded the SDK again " +
+                "on the Vite build, the browser retries, so it's the chunk loader.",
+              "- What it means: the build's users recover from a failed SDK download only by reloading the page. Add " +
+                'the build to the README\'s "What the failed-import scenario covers".',
+              whatToDoNext('build'),
+            ].join('\n'),
+          );
+        }
+        throw new Error(
+          [
+            `refresh() did not load the SDK again: ${browserName} ${browser.version()} requested none of its chunks ` +
+              `after the failed import, on the Vite build. ${notAPackageBug}`,
+            "- Who kept the failed import: the browser, likely because it doesn't ship whatwg/html#10327.",
+            "- What it means: the browser's users recover from a failed SDK download only by reloading the page. Add " +
+              'the browser to the README\'s "What the failed-import scenario covers".',
+            whatToDoNext('browser'),
+          ].join('\n'),
+        );
+      }
+      throw error;
+    }
+    expect(trips(), wentToPortal).toBe(0);
+    expect(
+      pageLoads(),
+      'The page reloaded during refresh(): sign-in completed only because the reload imported the SDK afresh. ' +
+        'refresh() from `error` should sign in again in place: check `refresh` in src/ArcGISIdentityProvider.tsx.',
+    ).toBe(0);
+  },
+);
 
 test('signOut() before the provider mounts, on a /logout route, ends a persisted session (#30)', async ({ page }) => {
   await signIn(page, { keepSignedIn: true });
