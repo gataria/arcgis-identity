@@ -26,7 +26,15 @@ export default defineConfig({
     video: 'off',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // Firefox and WebKit run only the scenarios tagged @every-browser, the ones
+  // whose outcome depends on the browser. Running the rest there would sign the
+  // test account in and out again with no new coverage, and the portal limits
+  // how often tokens can be revoked (see README, "Real-portal check").
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, grep: /@every-browser/ },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] }, grep: /@every-browser/ },
+  ],
   webServer: {
     // A production build, as host apps ship the package, not Vite's dev server.
     command: 'npx vite build && npx vite preview',
