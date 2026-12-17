@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Response } from '@playwright/test';
 import { env, hostUrl } from './env.js';
 import type { RecordReport, StorageName } from './host/inspect.js';
 
@@ -38,7 +38,8 @@ export async function signIn(page: Page, { keepSignedIn = false } = {}): Promise
   // The sign-in page's element ids this helper relies on, as arcgis.com and an
   // ArcGIS Enterprise portal served them in December 2026. If a portal renames
   // one, update it here:
-  // - `#user_username` and `#user_password`: the username and password fields;
+  // - `#user_username` and `#user_password`: the username and password fields
+  //   (`signOutIfSignedIn` also looks for `#user_username`);
   // - `#persistUser`: the "Keep me signed in" checkbox;
   // - `#signIn`: the form's submit button;
   // - `#loginTitle`: the header of the collapsed "ArcGIS login" accordion, on a
@@ -106,6 +107,115 @@ export function setMinutesLeft(page: Page, storage: StorageName, minutesLeft: nu
     storage,
     minutesLeft,
   ] as const);
+}
+
+/** See `holdTokens` in host/inspect.ts: the tokens stay in the page. */
+export function holdTokens(page: Page, storage: StorageName): Promise<void> {
+  return page.evaluate((storage) => window.__host.holdTokens(storage), storage);
+}
+
+/** Whether the portal still accepts the refresh token `holdTokens` kept. */
+export function portalAcceptsHeldRefreshToken(page: Page): Promise<boolean> {
+  return page.evaluate(() => window.__host.portalAcceptsHeldRefreshToken());
+}
+
+/** Whether the portal still accepts the access token `holdTokens` kept. */
+export function portalAcceptsHeldAccessToken(page: Page): Promise<boolean> {
+  return page.evaluate(() => window.__host.portalAcceptsHeldAccessToken());
+}
+
+/** Whether the host app has rendered the provider's `children` since the page loaded. */
+export function childrenRendered(page: Page): Promise<boolean> {
+  return page.evaluate(() => window.__host.childrenRendered);
+}
+
+/** Whether `url` is a request to the portal to revoke a session's tokens. */
+function isRevokeRequest(url: string): boolean {
+  return /\/oauth2\/revokeToken\/?$/.test(new URL(url).pathname);
+}
+
+interface RevokeAnswer {
+  /** Whether the portal answered `{"success": true}`. */
+  success: boolean;
+  /** Its HTTP status and body, for failure messages. */
+  text: string;
+}
+
+/**
+ * The portal's answer to a request to revoke tokens. The body holds no token,
+ * only `{"success": true}` or an error object (see "/revokeToken" in the
+ * ArcGIS REST API reference).
+ */
+async function readRevokeAnswer(response: Response): Promise<RevokeAnswer> {
+  const body = await response.text().catch(() => null);
+  if (body === null) return { success: false, text: `HTTP ${response.status()} (body unreadable)` };
+  let success = false;
+  try {
+    success = (JSON.parse(body) as { success?: unknown } | null)?.success === true;
+  } catch {}
+  // Cut short: a failure message should stay readable whatever comes back.
+  return { success, text: `HTTP ${response.status()} ${body.replace(/\s+/g, ' ').trim().slice(0, 200)}` };
+}
+
+/**
+ * The message code of the portal's answer when it refuses a revoke request
+ * because it has had too many ("Too many revoke token attempts. Please try
+ * again later."), as an ArcGIS Enterprise portal sent it in December 2026. The
+ * revokeToken reference doesn't document this limit, its size or its window.
+ */
+export const REVOKE_RATE_LIMITED = 'GWM_0020';
+
+/**
+ * Records the portal's answers to requests to revoke tokens, from now on. The
+ * returned function lists the answers so far, for failure messages.
+ */
+export function recordRevokeAnswers(page: Page): () => Promise<string> {
+  const answers: Promise<RevokeAnswer>[] = [];
+  page.on('response', (response) => {
+    if (isRevokeRequest(response.url())) answers.push(readRevokeAnswer(response));
+  });
+  return async () => (answers.length ? (await Promise.all(answers)).map(({ text }) => text).join('; ') : 'none seen');
+}
+
+/**
+ * Clean-up for the end of a scenario: signs the test account out if the host
+ * app is signed in, so runs don't leave live refresh tokens on it. First lets
+ * a trip to the portal finish: the portal can sign the user straight back in
+ * from its own session (#34). Then waits for the portal to answer the SDK's
+ * request to revoke the tokens, which the SDK sends without waiting
+ * (OAuthCredential.destroy in @arcgis/core), so closing the page can't cut it
+ * short, and checks that the portal revoked them.
+ */
+export async function signOutIfSignedIn(page: Page): Promise<void> {
+  const signOutButton = page.getByRole('button', { name: 'Sign out' });
+  const settled = signOutButton
+    .or(page.getByTestId('status').filter({ hasText: /^(signedOut|unauthorized|error)$/ }))
+    .or(page.locator('#user_username'));
+  // Not settled in time (e.g. a portal error page): there is nothing to click.
+  await settled
+    .first()
+    .waitFor({ state: 'attached' })
+    .catch(() => {});
+  if (!(await signOutButton.isVisible())) return;
+  const revoked = page.waitForResponse((response) => isRevokeRequest(response.url()));
+  await signOutButton.click();
+  let answer: RevokeAnswer;
+  try {
+    answer = await readRevokeAnswer(await revoked);
+  } catch {
+    // Not Playwright missing it: it sees the answer to the SDK's `keepalive`
+    // request in Chromium (seen on an ArcGIS Enterprise portal, December 2026).
+    throw new Error(
+      'Clean-up signed out, but saw no answer to a request to revoke the tokens: the SDK sent none, so a live ' +
+        'refresh token may be left on the test account.',
+    );
+  }
+  if (!answer.success) {
+    throw new Error(
+      `Clean-up signed out, but the portal did not revoke the tokens. It answered: ${answer.text}. A live refresh ` +
+        'token is left on the test account.',
+    );
+  }
 }
 
 /** Waits for the provider to show `status`; on failure, says where the page is instead. */

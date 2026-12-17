@@ -6,13 +6,74 @@
 // the SDK. Each failure message names where to fix it: the SDK fake
 // (test/arcgis-fake/IdentityManager.ts), src/persistence.ts, or the README's
 // release step 2 (the SDK internals to re-check).
+//
+// The sign-out scenarios (#29) check that signOut() ends a persisted session
+// on a real portal, called from a sign-out button, while the provider is
+// `connecting`, or before it mounts. Each failure says what was left
+// behind (a stored session, an unrevoked token, or rendered `children`) and,
+// like the persistence scenarios, where to fix it.
 import { expect, type Page, test } from '@playwright/test';
 import { sessionRecord, spentSignInRecord } from '../test/arcgis-fake/IdentityManager.js';
 import { env } from './env.js';
 import { shapeOf } from './host/inspect.js';
-import { countPortalTrips, describePage, expectStatus, setMinutesLeft, signIn, storedRecord } from './portal.js';
+import {
+  childrenRendered,
+  countPortalTrips,
+  describePage,
+  expectStatus,
+  holdTokens,
+  portalAcceptsHeldAccessToken,
+  portalAcceptsHeldRefreshToken,
+  REVOKE_RATE_LIMITED,
+  recordRevokeAnswers,
+  setMinutesLeft,
+  signIn,
+  signOutIfSignedIn,
+  storedRecord,
+} from './portal.js';
 
 const persistencePrompt = (page: Page) => page.getByTestId('persistence-prompt');
+
+test.afterEach(async ({ page }) => {
+  await signOutIfSignedIn(page);
+});
+
+/**
+ * Expects no session for this app in storage after `signOut()`, which ran
+ * where `where` says. A "Keep me signed in" sign-in leaves an empty record in
+ * sessionStorage (#8), and sign-out doesn't remove it: only a record that
+ * holds a session counts. `fix`, if given, replaces the usual advice on where
+ * to fix it.
+ */
+async function expectNoStoredSession(page: Page, where: string, fix?: string): Promise<void> {
+  expect(
+    await storedRecord(page, 'localStorage'),
+    `signOut() ${where} left this app's record in localStorage. ` +
+      (fix ?? 'Check signOut() in src/actions.ts and forgetPersistedSession in src/persistence.ts.'),
+  ).toBeUndefined();
+  expect(
+    (await storedRecord(page, 'sessionStorage'))?.holdsSession ?? false,
+    `signOut() ${where} left a session in sessionStorage. ` +
+      (fix ??
+        'The SDK fake does not model a session there: model it, then make signOut() in src/actions.ts remove it.'),
+  ).toBe(false);
+}
+
+/**
+ * Loads the host app with `load` after a sign-out, and expects it to go to the
+ * portal to sign in rather than restore a session from storage. It doesn't
+ * check the status after that trip: the portal may sign the user straight back
+ * in from its own session (#34).
+ */
+async function expectSignInAtPortal(page: Page, load: () => Promise<unknown>, whyNot: string): Promise<void> {
+  const trips = countPortalTrips(page);
+  await load();
+  try {
+    await expect.poll(trips).toBeGreaterThan(0);
+  } catch {
+    throw new Error(`${whyNot} ${await describePage(page)}`);
+  }
+}
 
 /**
  * Reloads and expects the stored session to be restored, without a trip to
@@ -93,6 +154,25 @@ test('"Keep me signed in" saves to localStorage and leaves the empty sessionStor
   ).toHaveText('none');
 });
 
+// This scenario leaves a live refresh token on the test account each run, and
+// the clean-up can't reach it. The last reload doesn't restore the stored
+// record: the SDK neither restores nor deletes a record that fails its isValid
+// (#24), and goes to the portal instead. Only the record's `expires` was
+// rewritten, so its refresh token stays live on the portal until it really
+// expires (the SDK asks for two weeks, OAuthInfo.expiration; a portal can set
+// a shorter limit). In real use, `expires` is the refresh token's real expiry,
+// so a record the SDK refuses holds a token that expires within the margin
+// anyway. After that trip, either:
+// - the portal shows its sign-in form: the app isn't signed in, so there is no
+//   "Sign out" to click;
+// - or the portal signs the user straight back in from its own session (#34):
+//   the SDK writes the new session over the old record, and the clean-up
+//   revokes only the new one.
+// signOut() can't revoke the old token either: destroyCredentials() revokes
+// only the credentials the SDK holds, and the SDK never loaded this one.
+// Revoking the token before that reload would weaken the check: if the SDK did
+// restore the record, it would fail to refresh the revoked token and also go
+// to the portal, so the scenario would pass anyway.
 test('the SDK restores a stored record that holdsSession accepts, and not one inside the expiry margin (#24)', async ({
   page,
 }) => {
@@ -158,4 +238,124 @@ test('persist(), reload, and still signed in without going back through the port
     'The SDK wrote the restored session back to sessionStorage, which the SDK fake does not model: model it, and ' +
       "add the test #10's last criterion asks for (signOut() reads the active portal when `destroy` runs).",
   ).toBeUndefined();
+});
+
+test('signOut() ends a persisted session: storage emptied, tokens revoked', async ({ page }) => {
+  await signIn(page, { keepSignedIn: true });
+  await expectStatus(page, 'authenticated');
+  await holdTokens(page, 'localStorage');
+  // Without these, a rejection after sign-out could be a malformed request.
+  expect(
+    await portalAcceptsHeldRefreshToken(page),
+    "The portal rejects the signed-in session's refresh token: fix the request in portalAcceptsHeldRefreshToken " +
+      "(e2e/host/inspect.ts) to match the SDK's own (_getOAuthToken in @arcgis/core identity/IdentityManagerBase.js).",
+  ).toBe(true);
+  expect(
+    await portalAcceptsHeldAccessToken(page),
+    "The portal rejects the signed-in session's access token: fix the request in portalAcceptsHeldAccessToken " +
+      '(e2e/host/inspect.ts).',
+  ).toBe(true);
+
+  const revokeAnswers = recordRevokeAnswers(page);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  try {
+    await expectStatus(page, 'signedOut');
+  } catch {
+    throw new Error(
+      'signOut() from the app did not move the provider to `signedOut`: check the `destroy` listener in ' +
+        `src/ArcGISIdentityProvider.tsx. ${await describePage(page)}`,
+    );
+  }
+  await expectNoStoredSession(page, 'from the app');
+  // The portal's answers are the proof, not the SDK's revoke request: the
+  // portal answers that request with success even for a token it didn't
+  // revoke (see "/revokeToken" in the ArcGIS REST API reference). Polled, not
+  // asked once, in case the portal takes a moment to apply the revocation.
+  const expectRejected = async (token: string, portalAccepts: () => Promise<boolean>) => {
+    try {
+      await expect.poll(portalAccepts).toBe(false);
+    } catch {
+      const answers = await revokeAnswers();
+      if (answers.includes(REVOKE_RATE_LIMITED)) {
+        // Around ten: one for each scenario that ends signed in, plus the
+        // sign-outs these scenarios check, and more when the portal signs the
+        // user back in after a reload (#34). Counted from the scenarios, not
+        // measured.
+        throw new Error(
+          'The portal refused to revoke the tokens: it limits how often they can be revoked ("Too many revoke ' +
+            `token attempts", ${REVOKE_RATE_LIMITED}). This is not a package bug. Wait before running the check ` +
+            'again: each full run sends around ten revoke requests.',
+        );
+      }
+      throw new Error(
+        `The portal still accepts the ${token} after signOut(). It answered the SDK's revoke request with: ` +
+          `${await revokeAnswers()}. signOut() relies on that request alone to revoke the tokens: if there was ` +
+          'none, check that destroyCredentials() in signOut() (src/actions.ts) still sends it ' +
+          '(OAuthCredential.destroy in @arcgis/core).',
+      );
+    }
+  };
+  await expectRejected('refresh token', () => portalAcceptsHeldRefreshToken(page));
+  // The reference also says revoking a refresh token revokes the access
+  // tokens issued from it.
+  await expectRejected('access token', () => portalAcceptsHeldAccessToken(page));
+
+  await expectSignInAtPortal(
+    page,
+    () => page.reload(),
+    'After signOut(), a reload did not go to the portal to sign in, so a session was restored from storage: ' +
+      'check what signOut() in src/actions.ts leaves there.',
+  );
+});
+
+test('signOut() while the provider is `connecting` ends a persisted session (#10)', async ({ page }) => {
+  await signIn(page, { keepSignedIn: true });
+  await expectStatus(page, 'authenticated');
+
+  // Its own message: #29 asks that a failure here be treated as a #10 bug, not
+  // a flaky test.
+  const bug =
+    "Open a bug against #10: the real SDK's getCredential may not match the SDK fake's timing " +
+    '(see the gotcha in #29).';
+  await page.goto('/sign-out-while-connecting');
+  try {
+    await expectStatus(page, 'signedOut');
+  } catch {
+    throw new Error(`signOut() while \`connecting\` did not end the session. ${bug} ${await describePage(page)}`);
+  }
+  expect(
+    await childrenRendered(page),
+    `The provider rendered \`children\` before signOut() ended the session. ${bug}`,
+  ).toBe(false);
+  await expectNoStoredSession(page, 'while `connecting`', bug);
+});
+
+test('signOut() before the provider mounts, on a /logout route, ends a persisted session (#30)', async ({ page }) => {
+  await signIn(page, { keepSignedIn: true });
+  await expectStatus(page, 'authenticated');
+
+  await page.goto('/logout');
+  // Leave /logout only once it shows `signedOut`, as signOut()'s JSDoc tells
+  // host apps to: a full page load before then loses the sign-out.
+  try {
+    await expectStatus(page, 'signedOut');
+  } catch {
+    throw new Error(
+      'signOut() before the provider mounted did not end the stored session: check endOwedSignOut in ' +
+        `src/actions.ts. ${await describePage(page)}`,
+    );
+  }
+  expect(
+    await childrenRendered(page),
+    'The provider rendered `children` on /logout before ending the stored session: check endOwedSignOut in ' +
+      'src/actions.ts.',
+  ).toBe(false);
+  await expectNoStoredSession(page, 'before the provider mounted');
+
+  await expectSignInAtPortal(
+    page,
+    () => page.goto('/'),
+    'After signOut() on /logout, loading the app did not go to the portal to sign in, so a session was restored ' +
+      'from storage: check endOwedSignOut in src/actions.ts.',
+  );
 });
