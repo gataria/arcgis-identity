@@ -62,6 +62,7 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'], baseURL: hostUrls.vite } },
     { name: 'firefox', use: { ...devices['Desktop Firefox'], baseURL: hostUrls.vite }, grep: /@every-browser/ },
     { name: 'webkit', use: { ...devices['Desktop Safari'], baseURL: hostUrls.vite }, grep: /@every-browser/ },
+    // e2e/portal.spec.ts tells the Next projects apart by their `next-` prefix.
     {
       name: 'next-turbopack',
       use: { ...devices['Desktop Chrome'], baseURL: hostUrls.nextTurbopack },

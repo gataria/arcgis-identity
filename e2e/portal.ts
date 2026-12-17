@@ -298,8 +298,8 @@ export interface SdkChunks {
   unblock(): Promise<void>;
   /**
    * How many requests for the SDK's chunks the page made since `unblock`. None,
-   * after `refresh()`, means the browser kept the failed import instead of
-   * downloading it again.
+   * after `refresh()`, means the browser or the build's chunk loader kept the
+   * failed chunk instead of downloading it again.
    */
   requestedSinceUnblock(): number;
 }
