@@ -30,11 +30,15 @@ export async function describePage(page: Page): Promise<string> {
 
 /**
  * Opens the host app with nothing stored and waits for it to send the browser
- * to the portal's sign-in form. Returns the form's username field.
+ * to the portal's sign-in form. Returns the form's username field. `start`
+ * replaces opening the app, e.g. with a click on the app's own "Sign in".
  */
-export async function openSignInForm(page: Page): Promise<Locator> {
+export async function openSignInForm(
+  page: Page,
+  start: () => Promise<unknown> = () => page.goto('/'),
+): Promise<Locator> {
   const origin = hostOrigin();
-  await page.goto('/');
+  await start();
   try {
     await page.waitForURL((url) => atPortal(url, origin));
   } catch {
@@ -54,11 +58,15 @@ export async function openSignInForm(page: Page): Promise<Locator> {
 /**
  * Opens the host app with nothing stored, signs the test account in on the
  * portal's sign-in page, and waits to be sent back. `keepSignedIn` ticks the
- * portal's own "Keep me signed in" first.
+ * portal's own "Keep me signed in" first. `start` replaces opening the app, as
+ * in `openSignInForm`.
  */
-export async function signIn(page: Page, { keepSignedIn = false } = {}): Promise<void> {
+export async function signIn(
+  page: Page,
+  { keepSignedIn = false, start }: { keepSignedIn?: boolean; start?: () => Promise<unknown> } = {},
+): Promise<void> {
   const origin = hostOrigin();
-  const username = await openSignInForm(page);
+  const username = await openSignInForm(page, start);
   // The sign-in page's element ids this helper relies on, as arcgis.com and an
   // ArcGIS Enterprise portal served them in December 2026. If a portal renames
   // one, update it here:
@@ -227,7 +235,7 @@ export function recordRevokeAnswers(page: Page): () => Promise<string> {
 export async function signOutIfSignedIn(page: Page): Promise<void> {
   const signOutButton = page.getByRole('button', { name: 'Sign out' });
   const settled = signOutButton
-    .or(page.getByTestId('status').filter({ hasText: /^(signedOut|unauthorized|error)$/ }))
+    .or(page.getByTestId('status').filter({ hasText: /^(signedOut|signInRequired|unauthorized|error)$/ }))
     .or(page.locator('#user_username'));
   // Not settled in time (e.g. a portal error page): there is nothing to click.
   await settled

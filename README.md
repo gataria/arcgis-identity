@@ -50,6 +50,25 @@ What the user saw at their next sign-in, checked by hand in December 2026 (#34):
 - With an ArcGIS login (username and password), on ArcGIS Online and ArcGIS Enterprise: the portal showed its sign-in form again, whether or not the user had ticked "Keep me signed in".
 - With an SSO account, tried on ArcGIS Enterprise only: the portal showed its sign-in form too, but choosing the identity provider there signed the user straight in, without asking for a password. That's common with SSO: one sign-in at the identity provider usually covers every app that uses it.
 
+### A `/logout` route
+
+A `/logout` route calls `signOut()` as it loads, then mounts the provider, which finishes the sign-out. `signOut()`'s JSDoc says why the route must wait for it.
+
+Give the provider `signInPrompt="onRequest"` on that route, even if the rest of the app keeps the default, `"immediate"`. The provider reads the prop each time it signs in, so it can depend on the route:
+
+```tsx
+<ArcGISIdentityProvider
+  appId="..."
+  signInPrompt={isLogoutRoute ? 'onRequest' : 'immediate'}
+  fallback={Fallback}
+>
+```
+
+On that route:
+
+- **Treat `signedOut` and `signInRequired` the same**: both mean the user is signed out. `signedOut` means a stored session has just ended. `signInRequired` means none was stored, e.g. the user had already signed out. With `"immediate"`, that second case sends the user to the portal's sign-in page instead, where an SSO Account can be signed straight back in.
+- **Don't call `signIn()` there.** After sign-in, the portal sends the browser back to the page sign-in started from. Here that's `/logout`, which signs the user out again as it loads. Link to the app's root instead, with a full page load (a plain `<a href="/">`, not your router's link), where it signs in as usual. The provider reads `signInPrompt` only when it signs in, and a navigation within the page doesn't sign in again, so the provider would stay in `signedOut` or `signInRequired`.
+
 ## Developing
 
 ```bash
@@ -79,13 +98,14 @@ The unit tests never touch a real portal. The real-portal check does: Playwright
 - that the SDK still stores sessions the way Session Persistence expects (#28): where and in what shape it saves a session record, which stored records it restores, and the record "Keep me signed in" leaves behind;
 - that a session kept with `persist()` survives a reload;
 - that `signOut()` ends a session kept with "Keep me signed in" when it is called from a sign-out button, while the provider is `connecting`, or on a `/logout` route before the provider mounts (#29). Each time, no session is left in storage. After the button, the check also confirms that the portal rejects the old refresh and access tokens;
-- that when the SDK's chunks fail to download, so the provider lands on `error`, `refresh()` loads them again and restores the stored session without a reload (#31, #40).
+- that when the SDK's chunks fail to download, so the provider lands on `error`, `refresh()` loads them again and restores the stored session without a reload (#31, #40);
+- that with `signInPrompt="onRequest"`, the app waits for `signIn()` before it goes to the portal, the page the portal sends the browser back to finishes signing in, and a `/logout` route opened while signed out stays in the app (#16).
 
 **What the failed-import scenario covers.** Whether a failed SDK download is tried again is up to the bundler and the browser, not the package. The check covers three builds: Vite's, whose production build uses native `import()`, and the Next.js host app's, built with Turbopack and with webpack. The Vite build runs in three browsers: Chromium, Firefox and WebKit, at the versions Playwright installs (Chromium 160, Firefox 162 and WebKit 27.2 in December 2026). Native `import()` retries a failed download only in browsers that ship whatwg/html#10327; older browsers keep the failure until the page reloads. The Next builds run in Chromium alone, to keep revoke requests down. Of the scenarios that sign in, only this one runs more than once, because it is the only one whose outcome depends on how the browser or the bundler loads modules. The other sign-in scenarios run once, in Chromium on the Vite build: each extra run signs the test account in and out again, and the portal limits how often tokens can be revoked (below).
 
 Each scenario that ends signed in to the host app signs the test account out. The expiry-margin scenario can't: it makes a stored record look about to expire, and the refresh token in it stays live on the test account until it really expires. The SDK asks the portal for two weeks, and a portal can set a shorter limit. This only happens because of the test: in real use, the SDK skips a stored record only when its refresh token is already expired or expires within the margin (30 minutes by default), so a token left behind this way expires soon after. The comment on that scenario in `e2e/portal.spec.ts` explains why.
 
-**The portal limits how often tokens can be revoked.** Each sign-out asks the portal to revoke the session's tokens. An ArcGIS Enterprise portal has refused them after too many in a short time ("Too many revoke token attempts", `GWM_0020`). In December 2026 it accepted a run of around 12 requests and refused the last of a run of around 14, both counted from the scenarios. The revokeToken reference documents neither the limit nor its window. So the check runs in two parts: `npm run test:portal` sends around 10 requests, and `npm run test:portal:loaders` sends 4. When the portal refuses one, the check fails with a message that says so, from the scenario or from its clean-up. It isn't a package bug, but a refused clean-up leaves a live refresh token on the test account until it expires. Wait before running the check again, and don't run its two parts back to back.
+**The portal limits how often tokens can be revoked.** Each sign-out asks the portal to revoke the session's tokens. An ArcGIS Enterprise portal has refused them after too many in a short time ("Too many revoke token attempts", `GWM_0020`). In December 2026 it accepted a run of around 12 requests and refused the last of a run of around 14, both counted from the scenarios. The revokeToken reference documents neither the limit nor its window. So the check runs in two parts: `npm run test:portal` sends around 11 requests, and `npm run test:portal:loaders` sends 4. When the portal refuses one, the check fails with a message that says so, from the scenario or from its clean-up. It isn't a package bug, but a refused clean-up leaves a live refresh token on the test account until it expires. Wait before running the check again, and don't run its two parts back to back.
 
 One-time setup:
 

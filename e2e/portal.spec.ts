@@ -20,6 +20,11 @@
 // Vite build, whose native import() leaves it to the browser, also runs it
 // in Firefox and WebKit (`@every-browser`, see playwright.config.ts).
 //
+// The `signInPrompt="onRequest"` scenario (#16) checks what the SDK fake can't
+// show: that the page the portal sends the browser back to finishes signing in
+// without opening the portal's sign-in page again, and that a /logout route
+// opened while signed out stays in the app.
+//
 // The smoke test (#42) checks that a host app loads the SDK, that
 // SDK_CLASS_NAMES finds its chunks, and that the app sends the browser to the
 // portal's sign-in page, without signing in. It runs on all three builds.
@@ -461,4 +466,49 @@ test('signOut() before the provider mounts, on a /logout route, ends a persisted
     'After signOut() on /logout, loading the app did not go to the portal to sign in, so a session was restored ' +
       'from storage: check endOwedSignOut in src/actions.ts.',
   );
+});
+
+test('with signInPrompt="onRequest", sign-in waits for signIn(), and /logout while signed out stays in the app (#16)', async ({
+  page,
+}) => {
+  const trips = countPortalTrips(page);
+  await page.goto('/?signInPrompt=onRequest');
+  await expectStatus(page, 'signInRequired');
+  expect(
+    trips(),
+    'With signInPrompt="onRequest" and nothing stored, the provider went to the portal: check `restoreSession` in ' +
+      'src/actions.ts.',
+  ).toBe(0);
+
+  await signIn(page, { start: () => page.getByRole('button', { name: 'Sign in' }).click() });
+  try {
+    await expectStatus(page, 'authenticated');
+  } catch {
+    // On the page the portal sends the browser back to, checkSignInStatus is
+    // what finishes the sign-in: the `_oAuthLocationParams` branch of
+    // `_doSignIn` in @arcgis/core identity/IdentityManagerBase.js.
+    throw new Error(
+      'Back from the portal, the provider did not finish signing in: has the SDK stopped finishing a redirect ' +
+        'sign-in in checkSignInStatus? Check `restoreSession` in src/actions.ts. ' +
+        (await describePage(page)),
+    );
+  }
+
+  await page.goto('/logout');
+  await expectStatus(page, 'signedOut');
+  const tripsBeforeLogout = trips();
+  await page.goto('/logout');
+  try {
+    await expectStatus(page, 'signInRequired');
+  } catch {
+    throw new Error(
+      'With signInPrompt="onRequest", opening /logout while signed out did not land in `signInRequired`: check ' +
+        `endOwedSignOut and \`restoreSession\` in src/actions.ts. ${await describePage(page)}`,
+    );
+  }
+  expect(
+    trips(),
+    'With signInPrompt="onRequest", opening /logout while signed out went to the portal: check `restoreSession` in ' +
+      'src/actions.ts.',
+  ).toBe(tripsBeforeLogout);
 });

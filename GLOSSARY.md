@@ -23,6 +23,10 @@ _Avoid_: access key, credential (a Credential holds a token but is not the token
 **Credential**:
 The ArcGIS Maps SDK object (from `IdentityManager.getCredential`) that holds a token for a resource and can refresh it. Distinct from the Token it carries.
 
+**Interactive Sign-in**:
+Sending the user to the portal's sign-in page (by redirect or in a popup) to sign in, as opposed to restoring a stored session. The provider starts it on its own unless `signInPrompt` is `onRequest`; then only `signIn()` starts it.
+_Avoid_: login prompt
+
 **Portal**:
 The ArcGIS Online or Enterprise server the user authenticates against, identified by a portal URL. Secured resources are reached through its `/sharing` endpoint.
 _Avoid_: server, host

@@ -1,11 +1,17 @@
 // A minimal host app for the real-portal check: the package from src/ with the
 // real SDK. It shows the status and whether there is a token, never the token
 // itself, so a failure screenshot can't leak one.
-import { ArcGISIdentityProvider, useArcgisIdentity, useArcgisTokenValue } from '../../src/index.js';
+import {
+  ArcGISIdentityProvider,
+  type ArcGISIdentityProviderProps,
+  useArcgisIdentity,
+  useArcgisTokenValue,
+} from '../../src/index.js';
 
 export interface HostSettings {
   appId: string;
   portalUrl: string;
+  signInPrompt?: ArcGISIdentityProviderProps['signInPrompt'];
 }
 
 function Status({ status }: { status: string }) {
@@ -44,16 +50,29 @@ function TryAgain() {
   );
 }
 
-export function App({ appId, portalUrl }: HostSettings) {
+// What a host app offers on `signInRequired` (#16): `signIn()` sends the
+// browser to the portal's sign-in page.
+function SignInButton() {
+  const { signIn } = useArcgisIdentity();
+  return (
+    <button type="button" onClick={signIn}>
+      Sign in
+    </button>
+  );
+}
+
+export function App({ appId, portalUrl, signInPrompt }: HostSettings) {
   return (
     <ArcGISIdentityProvider
       appId={appId}
       portalUrl={portalUrl}
+      signInPrompt={signInPrompt}
       fallback={({ status, error }) => (
         <main>
           <Status status={status} />
           {error && <p data-testid="error">{error.message}</p>}
           {status === 'error' && <TryAgain />}
+          {status === 'signInRequired' && <SignInButton />}
         </main>
       )}
     >

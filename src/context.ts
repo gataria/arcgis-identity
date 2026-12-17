@@ -22,10 +22,20 @@ export interface ArcGISIdentitySession {
   signOut: () => void;
   /**
    * Refreshes the token for `resourceUrl` (default: the portal) and resolves to it.
-   * In `signedOut`, `error` or `unauthorized` it signs in again instead (re-running
-   * `authorize`) and resolves to `null`; follow `status` for the outcome.
+   * In `signedOut`, `signInRequired`, `error` or `unauthorized` it signs in again
+   * instead (re-running `authorize`) and resolves to `null`; follow `status` for
+   * the outcome. With `signInPrompt="onRequest"`, that sign-in doesn't open the
+   * portal's sign-in page: if no session is stored, it lands in `signInRequired` again.
    */
   refresh: (resourceUrl?: string) => Promise<string | null>;
+  /**
+   * Starts sign-in: reuses a stored session if there is one, else opens the
+   * portal's sign-in page. Acts in `signInRequired`, `signedOut` and `error`;
+   * does nothing in the other statuses. Follow `status` for the outcome.
+   * With `oauthOptions.popup`, call it from a click handler: browsers block a
+   * popup that the user didn't open.
+   */
+  signIn: () => void;
   /**
    * A Session Persistence choice is owed: the user is authenticated and the session
    * is tab-only (e.g. any SSO sign-in, which has no "Keep me signed in" option).
