@@ -67,7 +67,7 @@ Give the provider `signInPrompt="onRequest"` on that route, even if the rest of 
 On that route:
 
 - **Treat `signedOut` and `signInRequired` the same**: both mean the user is signed out. `signedOut` means a stored session has just ended. `signInRequired` means none was stored, e.g. the user had already signed out. With `"immediate"`, that second case sends the user to the portal's sign-in page instead, where an SSO Account can be signed straight back in.
-- **Don't call `signIn()` there.** After sign-in, the portal sends the browser back to the page sign-in started from. Here that's `/logout`, which signs the user out again as it loads. Link to the app's root instead, where it signs in as usual.
+- **Don't call `signIn()` there.** After sign-in, the portal sends the browser back to the page sign-in started from. Here that's `/logout`, which signs the user out again as it loads. Link to the app's root instead, with a full page load (a plain `<a href="/">`, not your router's link), where it signs in as usual. The provider reads `signInPrompt` only when it signs in, and a navigation within the page doesn't sign in again, so the provider would stay in `signedOut` or `signInRequired`.
 
 ## Developing
 

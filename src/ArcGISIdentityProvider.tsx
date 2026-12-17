@@ -139,7 +139,7 @@ export function ArcGISIdentityProvider({
       setPersistencePromptPending(oAuthInfo !== null && isTabOnly(oAuthInfo));
     };
 
-    const signIn = async () => {
+    const signInToPortal = async () => {
       const sdk = await loadSdk();
       const { identityManager, OAuthInfo, esriConfig } = sdk;
       if (!live) return;
@@ -174,7 +174,8 @@ export function ArcGISIdentityProvider({
         const ended = await owedSignOut;
         if (ended || !live) return ended;
       }
-      // Reuses a stored session if there is one, else starts interactive sign-in.
+      // Reuses a stored session if there is one. Else, with `prompt`, starts
+      // interactive sign-in; without it, resolves to `null` (see `signInAttempt`).
       const prompt = signInAttempt.prompt || signInPromptRef.current === 'immediate';
       const credential = await restoreSession(sdk, sharingUrl, prompt);
       if (!credential) {
@@ -192,7 +193,7 @@ export function ArcGISIdentityProvider({
       return credential;
     };
 
-    signIn()
+    signInToPortal()
       .then((credential) => {
         if (!credential || !live) return;
         handles.push(

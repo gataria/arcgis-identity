@@ -12,6 +12,9 @@
  *   sign-in: with no session to hand back it rejects, with the SDK's
  *   `identity-manager:not-authenticated` error, which is not an `Error`
  *   (core/Error.js).
+ *   `checkSignInStatus` also finishes a redirect sign-in whose code is in the
+ *   URL, on the page the portal sends the browser back to (`_doSignIn`). Not
+ *   modelled: tests never leave the page. The real-portal check covers it (#16).
  * - Reusing a stored session takes requests to the portal, each answered on a
  *   later event-loop turn (or when the test answers it, after
  *   `arcgis.holdPortalRequests()`). The first `getCredential` for a portal

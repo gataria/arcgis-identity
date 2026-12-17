@@ -126,12 +126,14 @@ let signOutOwed = false;
  * from (`_doSignIn` in @arcgis/core identity/IdentityManagerBase.js), but
  * resolves to `null` rather than starting sign-in.
  *
- * Before getCredential holds a credential (checkSignInStatus calls it too), it
- * asks the portal for its server info, reads the stored session, and
- * exchanges its refresh token (`@arcgis/core` identity/IdentityManagerBase.js).
- * A signOut() meanwhile finds no credential to destroy, so it is owed (#36):
- * this ends it as soon as the credential exists, which revokes its refresh
- * token. The credential it resolves to then holds no token.
+ * Before getCredential holds a credential, it asks the portal for its server
+ * info, reads the stored session, and exchanges its refresh token
+ * (`@arcgis/core` identity/IdentityManagerBase.js). checkSignInStatus skips the
+ * server-info request, unless the app is on the portal's own origin, but
+ * still reads and exchanges. A signOut() meanwhile finds no credential to
+ * destroy, so it is owed (#36): this ends it as soon as the credential exists,
+ * which revokes its refresh token. The credential it resolves to then holds
+ * no token.
  */
 export async function restoreSession(
   { identityManager }: ArcGISSdk,
