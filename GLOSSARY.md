@@ -27,9 +27,24 @@ The ArcGIS Maps SDK object (from `IdentityManager.getCredential`) that holds a t
 The ArcGIS Online or Enterprise server the user authenticates against, identified by a portal URL. Secured resources are reached through its `/sharing` endpoint.
 _Avoid_: server, host
 
+**Identity Provider**:
+The organization's own sign-in service that a portal can hand sign-in to (through SAML or OpenID Connect), so users sign in with their organization's account. It keeps its own sign-in session, outside the portal and the module: Sign-out doesn't end it.
+_Avoid_: IdP (in public docs), SSO provider
+
+**SSO Account**:
+A portal account that signs in through an Identity Provider, rather than with a username and password at the portal.
+_Avoid_: enterprise login, SAML user
+
+**ArcGIS Login**:
+Esri's name for a portal account with a username and password kept by the portal itself, as opposed to an SSO Account. A noun for the kind of account, not for the result of Authentication.
+
 **Session Persistence**:
 Whether a signed-in session survives a browser tab closing. A persisted session lives in `localStorage`; a non-persisted one lives in `sessionStorage` and ends with the tab. The user chooses via the persistence prompt.
 _Avoid_: remember me, stay signed in (UI copy, not the concept)
+
+**Sign-out**:
+Ending this app's session: the module asks the portal to revoke the app's tokens and deletes the session it stored in the browser. It ends nothing beyond this app: not the portal's own sign-in session, nor an Identity Provider's.
+_Avoid_: logout (except in a route name like `/logout`), log off
 
 **IdentityManager**:
 The ArcGIS Maps SDK singleton that manages credentials for the whole page. The module wraps it; it is not the module. Do not name the module's own provider after it.

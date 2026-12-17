@@ -41,6 +41,15 @@ The package is published privately to GitHub Packages, so installing it needs a 
    npm install @arcgis/core react react-dom   # if not already installed
    ```
 
+## Signing out
+
+`signOut()` signs the user out of this app, and nothing beyond it. It asks the portal to revoke the app's tokens, and deletes the session the app stored in the browser. It doesn't ask the portal or the user's identity provider to end their own sign-in sessions.
+
+What the user saw at their next sign-in, checked by hand in December 2026 (#34):
+
+- With an ArcGIS login (username and password), on ArcGIS Online and ArcGIS Enterprise: the portal showed its sign-in form again, whether or not the user had ticked "Keep me signed in".
+- With an SSO account, tried on ArcGIS Enterprise only: the portal showed its sign-in form too, but choosing the identity provider there signed the user straight in, without asking for a password. That's common with SSO: one sign-in at the identity provider usually covers every app that uses it.
+
 ## Developing
 
 ```bash
