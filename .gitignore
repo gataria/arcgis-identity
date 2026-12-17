@@ -4,3 +4,8 @@ dist
 # Real-portal check (e2e/): local settings and Playwright output
 e2e/.env
 e2e/test-results
+
+# Next host app (e2e/next-host/): build output and files `next build` writes
+e2e/next-host/.next*
+e2e/next-host/next-env.d.ts
+e2e/next-host/cache

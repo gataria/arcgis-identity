@@ -3,6 +3,6 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [react()],
-  // Keep in sync with `hostUrl` in ../env.ts.
+  // Keep in sync with `hostUrls.vite` in ../env.ts.
   preview: { port: 5173, strictPort: true },
 });

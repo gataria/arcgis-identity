@@ -18,6 +18,12 @@
 // import() is retried is up to the browser (the host app is a Vite build, which
 // uses native import()), so this scenario alone also runs in Firefox and WebKit
 // (`@every-browser`, see playwright.config.ts).
+//
+// The smoke test (#42) checks that a host app loads the SDK, that
+// SDK_CLASS_NAMES finds its chunks, and that the app sends the browser to the
+// portal's sign-in page, without signing in. So far it is the only scenario
+// the Next host app runs, once built with Turbopack and once with webpack
+// (`@next-host`, see playwright.config.ts). It also runs on the Vite host.
 import { expect, type Page, test } from '@playwright/test';
 import { sessionRecord, spentSignInRecord } from '../test/arcgis-fake/IdentityManager.js';
 import { env } from './env.js';
@@ -27,9 +33,11 @@ import {
   childrenRendered,
   countPageLoads,
   countPortalTrips,
+  countSdkChunks,
   describePage,
   expectStatus,
   holdTokens,
+  openSignInForm,
   portalAcceptsHeldAccessToken,
   portalAcceptsHeldRefreshToken,
   REVOKE_RATE_LIMITED,
@@ -104,6 +112,18 @@ test('signs in from no stored session and lands on `authenticated`', async ({ pa
   await signIn(page);
   await expectStatus(page, 'authenticated');
   await expect(page.getByTestId('has-token')).toHaveText('yes');
+});
+
+test('the host app loads the SDK and sends the browser to the portal to sign in', { tag: '@next-host' }, async ({
+  page,
+}) => {
+  const sdkChunks = await countSdkChunks(page);
+  await openSignInForm(page);
+  expect(
+    sdkChunks(),
+    "None of the host app's scripts held the SDK's identity modules: has the SDK renamed the classes in " +
+      'SDK_CLASS_NAMES (e2e/portal.ts)?',
+  ).toBeGreaterThan(0);
 });
 
 test('a tab-only sign-in stores the record the package and the SDK fake expect', async ({ page }) => {
@@ -356,8 +376,8 @@ test('a failed SDK import loads again on refresh(), without a reload (#31)', { t
     await expect.poll(sdkChunks.blocked).toBeGreaterThan(0);
   } catch {
     throw new Error(
-      "The reload requested none of the SDK's chunks: has Vite changed how it names them? Update SDK_CHUNK in " +
-        'e2e/portal.ts to match the chunks in e2e/host/dist/assets/.',
+      "The reload requested none of the SDK's chunks: has the SDK renamed the classes in SDK_CLASS_NAMES " +
+        '(e2e/portal.ts)?',
     );
   }
   await expectStatus(page, 'error');
