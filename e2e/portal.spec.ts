@@ -78,8 +78,8 @@ async function expectNoStoredSession(page: Page, where: string, fix?: string): P
 /**
  * Loads the host app with `load` after a sign-out, and expects it to go to the
  * portal to sign in rather than restore a session from storage. It doesn't
- * check the status after that trip: the portal may sign the user straight back
- * in from its own session (#34).
+ * check what the portal does next. In #34, ArcGIS Online and ArcGIS Enterprise
+ * showed their sign-in form after a sign-out, but no Esri doc promises that.
  */
 async function expectSignInAtPortal(page: Page, load: () => Promise<unknown>, whyNot: string): Promise<void> {
   const trips = countPortalTrips(page);

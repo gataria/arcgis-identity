@@ -30,9 +30,18 @@ export function setActivePortal(portal: ActivePortal): void {
 }
 
 /**
- * Signs the user out of every portal by destroying all IdentityManager
- * credentials (OAuth tokens are revoked) and dropping any persisted session.
+ * Signs the user out of this app, on every portal, by destroying all
+ * IdentityManager credentials (which asks the portal to revoke the OAuth
+ * tokens) and dropping any persisted session.
  * A mounted provider observes the credential's `destroy` and moves to `signedOut`.
+ *
+ * Nothing beyond this app: it doesn't ask the portal or an SSO identity
+ * provider to end their own sign-in sessions. In #34, after a sign-out, the
+ * next sign-in showed the portal's sign-in form, on ArcGIS Online and ArcGIS
+ * Enterprise. With an SSO account (tried on Enterprise only), choosing the
+ * identity provider there then signed the user straight in, without a
+ * password. That's common with SSO: one sign-in at the identity provider
+ * usually covers every app that uses it.
  *
  * Once `children` have rendered, `signOut()` runs at once and cannot be lost.
  * A sign-out button in the signed-in app is always safe to trigger.

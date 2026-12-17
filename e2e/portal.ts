@@ -218,8 +218,8 @@ export function recordRevokeAnswers(page: Page): () => Promise<string> {
 /**
  * Clean-up for the end of a scenario: signs the test account out if the host
  * app is signed in, so runs don't leave live refresh tokens on it. First lets
- * a trip to the portal finish: the portal can sign the user straight back in
- * from its own session (#34). Then waits for the portal to answer the SDK's
+ * a trip to the portal finish: if the scenario didn't sign out first, the
+ * portal can sign the user straight back in from its own session (#34). Then waits for the portal to answer the SDK's
  * request to revoke the tokens, which the SDK sends without waiting
  * (OAuthCredential.destroy in @arcgis/core), so closing the page can't cut it
  * short, and checks that the portal revoked them.
