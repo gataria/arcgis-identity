@@ -1,4 +1,4 @@
-import { expect, type Page, type Response } from '@playwright/test';
+import { expect, type Page, type Response, type Route } from '@playwright/test';
 import { env, hostUrl } from './env.js';
 import type { RecordReport, StorageName } from './host/inspect.js';
 
@@ -91,6 +91,21 @@ export function countPortalTrips(page: Page): () => number {
     if (url.origin !== hostOrigin && /\/oauth2\/authorize\/?$/.test(url.pathname)) trips++;
   });
   return () => trips;
+}
+
+/**
+ * Counts the page's loads, from now on: its main frame's requests for a new
+ * document, such as a reload or a trip to the portal. Changes within the same
+ * document (`history.pushState`, a new `#hash`) don't count. The failed-import
+ * scenario (#31) uses it to show that `refresh()` signed in again without
+ * reloading the page, since a reload would import the SDK afresh anyway.
+ */
+export function countPageLoads(page: Page): () => number {
+  let loads = 0;
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) loads++;
+  });
+  return () => loads;
 }
 
 /**
@@ -216,6 +231,52 @@ export async function signOutIfSignedIn(page: Page): Promise<void> {
         'token is left on the test account.',
     );
   }
+}
+
+/**
+ * The chunks of the host app's production build that `loadSdk` imports, one
+ * per SDK module in src/sdk.ts, as Vite 8 named them in December 2026. The
+ * hash after the name changes with every build.
+ */
+const SDK_CHUNK = /\/assets\/(IdentityManager|OAuthInfo|config)-[\w-]+\.js$/;
+
+export interface SdkChunks {
+  /**
+   * How many requests for the SDK's chunks were blocked so far. More than none
+   * shows `SDK_CHUNK` still matches the build's chunks: if it doesn't, the SDK
+   * loads and nothing fails.
+   */
+  blocked(): number;
+  /** Lets requests for the SDK's chunks through again, and starts counting them. */
+  unblock(): Promise<void>;
+  /**
+   * How many requests for the SDK's chunks the page made since `unblock`. None,
+   * after `refresh()`, means the browser kept the failed import instead of
+   * downloading it again.
+   */
+  requestedSinceUnblock(): number;
+}
+
+/** Blocks the host app's requests for the SDK's chunks, from now on, as if the network failed. */
+export async function blockSdkChunks(page: Page): Promise<SdkChunks> {
+  let blocked = 0;
+  let requested = 0;
+  const isSdkChunk = (url: URL) => url.origin === hostOrigin && SDK_CHUNK.test(url.pathname);
+  const block = (route: Route) => {
+    blocked++;
+    return route.abort('internetdisconnected');
+  };
+  await page.route(isSdkChunk, block);
+  return {
+    blocked: () => blocked,
+    unblock: async () => {
+      await page.unroute(isSdkChunk, block);
+      page.on('request', (request) => {
+        if (isSdkChunk(new URL(request.url()))) requested++;
+      });
+    },
+    requestedSinceUnblock: () => requested,
+  };
 }
 
 /** Waits for the provider to show `status`; on failure, says where the page is instead. */

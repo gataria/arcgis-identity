@@ -63,23 +63,26 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and every
 
 ### Real-portal check
 
-The unit tests never touch a real portal. `npm run test:portal` does: Playwright builds a small host app (`e2e/host/`) and opens it in Chromium, where a test account signs in at the portal's own sign-in page. It runs on a maintainer's machine before each release (see [Releasing a version](#releasing-a-version)), not in CI. It checks:
+The unit tests never touch a real portal. `npm run test:portal` does: Playwright builds a small host app (`e2e/host/`) and opens it in Chromium (one scenario also in Firefox and WebKit; see below), where a test account signs in at the portal's own sign-in page. It runs on a maintainer's machine before each release (see [Releasing a version](#releasing-a-version)), not in CI. It checks:
 
 - that signing in lands on `authenticated`;
 - that the SDK still stores sessions the way Session Persistence expects (#28): where and in what shape it saves a session record, which stored records it restores, and the record "Keep me signed in" leaves behind;
 - that a session kept with `persist()` survives a reload;
-- that `signOut()` ends a session kept with "Keep me signed in" when it is called from a sign-out button, while the provider is `connecting`, or on a `/logout` route before the provider mounts (#29). Each time, no session is left in storage. After the button, the check also confirms that the portal rejects the old refresh and access tokens.
+- that `signOut()` ends a session kept with "Keep me signed in" when it is called from a sign-out button, while the provider is `connecting`, or on a `/logout` route before the provider mounts (#29). Each time, no session is left in storage. After the button, the check also confirms that the portal rejects the old refresh and access tokens;
+- that when the SDK's chunks fail to download, so the provider lands on `error`, `refresh()` loads them again and restores the stored session without a reload (#31).
 
-Failed-import scenarios are tracked in #31.
+**What the failed-import scenario covers.** Whether a failed `import()` downloads again is up to the bundler and the browser, not the package. The check covers one bundler, Vite, whose production build uses native `import()`. It covers three browsers: Chromium, Firefox and WebKit, at the versions Playwright installs (Chromium 160, Firefox 162 and WebKit 27.2 in December 2026). Native `import()` retries a failed download only in browsers that ship whatwg/html#10327; older browsers keep the failure until the page reloads. webpack isn't covered yet (#40). Only this scenario runs in all three browsers, because it is the only one whose outcome depends on how the browser loads modules. The others run in Chromium alone: each extra run signs the test account in and out again, and the portal limits how often tokens can be revoked (below).
 
 Each scenario that ends signed in to the host app signs the test account out. The expiry-margin scenario can't: it makes a stored record look about to expire, and the refresh token in it stays live on the test account until it really expires. The SDK asks the portal for two weeks, and a portal can set a shorter limit. This only happens because of the test: in real use, the SDK skips a stored record only when its refresh token is already expired or expires within the margin (30 minutes by default), so a token left behind this way expires soon after. The comment on that scenario in `e2e/portal.spec.ts` explains why.
+
+**The portal limits how often tokens can be revoked.** Each sign-out asks the portal to revoke the session's tokens, and a full run sends around a dozen such requests. An ArcGIS Enterprise portal has refused them after too many in a short time ("Too many revoke token attempts", `GWM_0020`). The revokeToken reference documents neither the limit nor its window. When this happens, the check fails with a message that says so. It isn't a package bug: wait before running the check again, and don't run it back to back.
 
 One-time setup:
 
 1. **A test account** on the portal with an ArcGIS login (username and password). Automation can't get past MFA or an SSO sign-in, so the account must use neither. Make it a dedicated account with access to nothing that matters: the check types its password into the portal's sign-in page, and a failed run can leave the password in `e2e/test-results/` (see below).
 2. **An OAuth app** (OAuth 2.0 credentials for user authentication) on the same portal, with `http://localhost:5173` as a redirect URL. The portal accepts any redirect URL that starts with a registered one.
 3. **The settings file:** copy `e2e/.env.example` to `e2e/.env` (gitignored) and fill in the portal URL, the app's client id and the test account. Variables already set in the environment override the file.
-4. **The browser:** `npx playwright install --with-deps chromium`. On Linux, `--with-deps` installs system libraries and needs `sudo`.
+4. **The browsers:** `npx playwright install --with-deps chromium firefox webkit`. On Linux, `--with-deps` installs system libraries and needs `sudo`.
 
 Then run it. Port 5173 must be free.
 

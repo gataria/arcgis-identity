@@ -37,6 +37,17 @@ function SignedIn() {
   );
 }
 
+// What a host app offers on `error`: `refresh()` signs in again, which imports
+// the SDK again if it failed to load (#31).
+function TryAgain() {
+  const { refresh } = useArcgisIdentity();
+  return (
+    <button type="button" onClick={() => refresh()}>
+      Try again
+    </button>
+  );
+}
+
 function App() {
   return (
     <ArcGISIdentityProvider
@@ -46,6 +57,7 @@ function App() {
         <main>
           <Status status={status} />
           {error && <p data-testid="error">{error.message}</p>}
+          {status === 'error' && <TryAgain />}
         </main>
       )}
     >
