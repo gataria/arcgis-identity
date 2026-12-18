@@ -2,6 +2,8 @@
 
 Headless React provider and hooks for signing a browser user in to an ArcGIS Online or Enterprise portal.
 
+It acts the way the ArcGIS Maps SDK does. It signs users in and out through the SDK's `IdentityManager` methods, and doesn't work around the SDK's limits. It goes beyond the SDK in one place, Session Persistence: to keep a session after the tab closes, it moves the SDK's stored session record to `localStorage` itself. [ADR-0004](docs/adr/0004-act-the-way-the-maps-sdk-does.md) says why.
+
 > [!NOTE]
 > This package started as an experiment in AI agent-assisted development with Claude. I am working in good faith to make this package workable for production environments, including by incorporating my own human review; however, I provide no warranty or guarantees here.
 
@@ -52,21 +54,40 @@ What the user saw at their next sign-in, checked by hand in December 2026 (#34):
 
 ### A `/logout` route
 
-A `/logout` route calls `signOut()` as it loads, then mounts the provider, which finishes the sign-out. `signOut()`'s JSDoc says why the route must wait for it.
-
-Give the provider `signInPrompt="onRequest"` on that route, even if the rest of the app keeps the default, `"immediate"`. The provider reads the prop each time it signs in, so it can depend on the route:
+`signOut()` can end a session only once the SDK has restored it. So a `/logout` route mounts the provider, and calls `signOut()` from its `children`, which render only once that has happened:
 
 ```tsx
+function SignOut() {
+  useEffect(() => {
+    signOut();
+  }, []);
+  return null;
+}
+
 <ArcGISIdentityProvider
   appId="..."
   signInPrompt={isLogoutRoute ? 'onRequest' : 'immediate'}
+  authorize={isLogoutRoute ? undefined : authorize}
   fallback={Fallback}
 >
+  {isLogoutRoute ? <SignOut /> : <App />}
+</ArcGISIdentityProvider>
 ```
+
+Give it `signInPrompt="onRequest"`, even if the rest of the app keeps the default, `"immediate"`. Then the route works whether or not the user is signed in:
+
+- **A stored session** is restored, and `children` sign the user out: the provider lands in `signedOut`.
+- **No stored session** (e.g. they had already signed out, or their session expired): the provider lands in `signInRequired`, and the route shows its own page.
+
+Either way, the user is signed out and still in your app, so you can send them on to its root to sign in again (see the last point below). With `"immediate"`, the second case would send them straight to the portal's sign-in page instead, the opposite of what they asked for. With an SSO Account, choosing their Identity Provider there can sign them straight back in, without a password.
+
+Give it no `authorize` either. `children` render only once `authorize` passes, so a user it turns away would never be signed out. The provider reads both props each time it signs in, so they can depend on the route.
 
 On that route:
 
-- **Treat `signedOut` and `signInRequired` the same**: both mean the user is signed out. `signedOut` means a stored session has just ended. `signInRequired` means none was stored, e.g. the user had already signed out. With `"immediate"`, that second case sends the user to the portal's sign-in page instead, where an SSO Account can be signed straight back in.
+- **Leave once `fallback` shows `signedOut` or `signInRequired`.**
+- **On `error`, the user is still signed in**: the SDK failed to load, or the stored session couldn't be restored (e.g. on a bad network). Offer `refresh()` (e.g. a "Try again" button). Once it restores the session, `children` render and sign the user out.
+- **Keep the app's content out of the route.** It only signs the user out. Its `children` render, with a live token, for the moment before they call `signOut()`, so render nothing sensitive there.
 - **Don't call `signIn()` there.** After sign-in, the portal sends the browser back to the page sign-in started from. Here that's `/logout`, which signs the user out again as it loads. Link to the app's root instead, with a full page load (a plain `<a href="/">`, not your router's link), where it signs in as usual. The provider reads `signInPrompt` only when it signs in, and a navigation within the page doesn't sign in again, so the provider would stay in `signedOut` or `signInRequired`.
 
 ## Developing
@@ -97,7 +118,7 @@ The unit tests never touch a real portal. The real-portal check does: Playwright
 - that signing in lands on `authenticated`;
 - that the SDK still stores sessions the way Session Persistence expects (#28): where and in what shape it saves a session record, which stored records it restores, and the record "Keep me signed in" leaves behind;
 - that a session kept with `persist()` survives a reload;
-- that `signOut()` ends a session kept with "Keep me signed in" when it is called from a sign-out button, while the provider is `connecting`, or on a `/logout` route before the provider mounts (#29). Each time, no session is left in storage. After the button, the check also confirms that the portal rejects the old refresh and access tokens;
+- that `signOut()` ends a session kept with "Keep me signed in", from a sign-out button and on a `/logout` route, leaving no session in storage, and that while the provider is `connecting` it throws and leaves the session to be restored (#29, #38). After the button, the check also confirms that the portal rejects the old refresh and access tokens;
 - that when the SDK's chunks fail to download, so the provider lands on `error`, `refresh()` loads them again and restores the stored session without a reload (#31, #40);
 - that with `signInPrompt="onRequest"`, the app waits for `signIn()` before it goes to the portal, the page the portal sends the browser back to finishes signing in, and a `/logout` route opened while signed out stays in the app (#16).
 
