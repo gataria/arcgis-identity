@@ -48,7 +48,11 @@ function FeatureCount({ layerUrl }: { layerUrl: string }) {
       signal: controller.signal,
     })
       .then((response) => response.json())
-      .then((body) => setCount(body.count))
+      .then((body) => {
+        // ArcGIS REST reports errors (e.g. a revoked token) with HTTP 200.
+        if (body.error) throw new Error(body.error.message);
+        setCount(body.count);
+      })
       .catch((error) => {
         if (!controller.signal.aborted) console.error(error);
       });
