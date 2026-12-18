@@ -12,7 +12,9 @@ import type { ArcGISTokenRef } from './tokenStore.js';
  *   `unauthorized`, `signedOut`, `signInRequired` or `error`). `children` render
  *   only in `authenticated`.
  * - `error`: what sign-in or `authorize` threw, set only in `error`.
- * - `signOut()`: signs the user out of this app, on every portal, and drops any persisted session.
+ * - `signOut()`: signs the user out of this app, on every portal, and drops any
+ *   persisted session. Call it from `children`. Before the SDK has restored the
+ *   stored session (e.g. while `connecting`), it throws (see `signOut()`).
  * - `refresh(resourceUrl?)`: refreshes the token for the portal (or `resourceUrl`)
  *   and resolves to it. In `signedOut`, `signInRequired`, `error` or `unauthorized`
  *   it signs in again instead, re-running `authorize`, and resolves to `null`.

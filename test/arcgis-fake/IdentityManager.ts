@@ -12,6 +12,11 @@
  *   sign-in: with no session to hand back it rejects, with the SDK's
  *   `identity-manager:not-authenticated` error, which is not an `Error`
  *   (core/Error.js).
+ *   Once it has a credential with a token, `checkSignInStatus` asks the
+ *   portal about that token before it resolves (one more portal request), so
+ *   the credential already exists, and `destroyCredentials()` can destroy it,
+ *   while that request is out. The portal always accepts the token: its
+ *   rejections are not modelled.
  *   `checkSignInStatus` also finishes a redirect sign-in whose code is in the
  *   URL, on the page the portal sends the browser back to (`_doSignIn`). Not
  *   modelled: tests never leave the page. The real-portal check covers it (#16).
@@ -348,10 +353,15 @@ class FakeIdentityManager {
   // From @arcgis/core identity/IdentityManagerBase.js: checkSignInStatus is
   // checkAppAccess, which is getCredential with `prompt: false`, so it never
   // starts sign-in and rejects if there is no session to hand back, with the
-  // name `identity-manager:not-authenticated` (`_doSignIn`). Not
-  // modelled: checkAppAccess then validates the token with the portal.
-  checkSignInStatus(url: string): Promise<FakeCredential> {
-    return this.getCredential(url, { prompt: false });
+  // name `identity-manager:not-authenticated` (`_doSignIn`). checkAppAccess
+  // then asks the portal about the credential's token (a request to the
+  // portal's `/sharing/rest` with it) and resolves only once the portal
+  // answers. Not modelled: its answers other than "valid" (HTTP 498 destroys
+  // the credential and rejects, HTTP 400 rejects and keeps it).
+  async checkSignInStatus(url: string): Promise<FakeCredential> {
+    const credential = await this.getCredential(url, { prompt: false });
+    if (credential.token) await this.portalRequest();
+    return credential;
   }
 
   findCredential(url: string | null | undefined): FakeCredential | undefined {

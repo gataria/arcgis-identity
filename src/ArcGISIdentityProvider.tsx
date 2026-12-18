@@ -1,14 +1,6 @@
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  DEFAULT_PORTAL_URL,
-  endOwedSignOut,
-  refreshToken,
-  restoreSession,
-  setActivePortal,
-  sharingUrlOf,
-  signOut,
-} from './actions.js';
+import { DEFAULT_PORTAL_URL, refreshToken, restoreSession, setActivePortal, sharingUrlOf, signOut } from './actions.js';
 import { type ArcGISIdentitySession, SessionContext, TokenContext } from './context.js';
 import { isTabOnly, persistSession } from './persistence.js';
 import { loadSdk } from './sdk.js';
@@ -156,24 +148,6 @@ export function ArcGISIdentityProvider({
       oAuthInfoRef.current = oAuthInfo;
       setActivePortal({ sharingUrl, oAuthInfo });
       identityManager.registerOAuthInfos([oAuthInfo]);
-      // #22, #30: if an earlier signOut() couldn't end the stored session (its SDK
-      // import failed, or it ran before any provider registered its portal), the
-      // sign-out is "owed", and the session it asked to end is still in storage,
-      // where getCredential below would restore it and sign the user back in. Now that the SDK has loaded and this portal is registered,
-      // carry out that sign-out first.
-      //
-      // `null` means no sign-out is owed, the usual case. Don't await it then: even
-      // awaiting `null` pauses sign-in for a tick, and a signOut() waiting on the
-      // same SDK import would run in that pause, before getCredential restores the
-      // session it's meant to end (#10).
-      const owedSignOut = endOwedSignOut(sdk, sharingUrl);
-      if (owedSignOut) {
-        // A credential here was restored and destroyed: the `.then` below sees
-        // its token is gone.
-        // `null`: no session was stored, so sign in as usual.
-        const ended = await owedSignOut;
-        if (ended || !live) return ended;
-      }
       // Reuses a stored session if there is one. Else, with `prompt`, starts
       // interactive sign-in; without it, resolves to `null` (see `signInAttempt`).
       const prompt = signInAttempt.prompt || signInPromptRef.current === 'immediate';
@@ -184,8 +158,11 @@ export function ArcGISIdentityProvider({
         if (live) setSession({ status: 'signInRequired' });
         return null;
       }
-      // #36: a signOut() while restoring has ended it: the `.then` below sees
-      // the token is gone.
+      // checkSignInStatus restores the credential, then asks the portal about
+      // its token before handing it back (checkAppAccess in @arcgis/core
+      // identity/IdentityManagerBase.js). The SDK holds the credential
+      // meanwhile, so a signOut() can end it in that moment: the `.then` below
+      // sees its token is gone.
       if (!credential.token) return credential;
       // A stored session's token may have expired: refresh it before the gate
       // sees it. If that fails, carry on; the SDK keeps refreshing on its own.
