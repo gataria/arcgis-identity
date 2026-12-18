@@ -25,7 +25,7 @@ const settings: HostSettings = {
 
 window.__host = hostHooks(settings.portalUrl);
 
-// `/logout` follows the README's recipe for a logout route (#30, #38): the
+// `/logout` follows the README's recipe for a `/logout` route (#30, #38): the
 // provider with `signInPrompt="onRequest"`, and `children` that call signOut()
 // once they mount. `signOutRan` tells the check that signOut() returned
 // without throwing.

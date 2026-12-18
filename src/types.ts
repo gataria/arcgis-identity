@@ -15,9 +15,9 @@ import type { ReactNode } from 'react';
  *   to load (e.g. on a bad network). Offer `refresh()` (e.g. a "Try again"
  *   button): it loads the SDK again if it failed, and signs in again. If
  *   `authorize` failed (it threw, or its promise rejected), the user had
- *   already signed in, so `signOut()` works here as usual. Otherwise the SDK
- *   holds no credential to end: `signOut()` throws if the SDK hasn't loaded or
- *   a session is still stored, so offer `refresh()` first (see `signOut()`).
+ *   already signed in, so `signOut()` works here as usual. Otherwise
+ *   `signOut()` throws while the SDK hasn't loaded or a stored session isn't
+ *   restored, so offer `refresh()` first (see `signOut()`).
  */
 export type ArcGISIdentityStatus =
   | 'connecting'

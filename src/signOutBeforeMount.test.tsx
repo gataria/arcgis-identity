@@ -6,7 +6,7 @@ import { arcgis } from '../test/arcgis-fake/index.js';
 import { SIGN_OUT_BEFORE_SDK } from './actions.js';
 import { ArcGISIdentityProvider, signOut } from './index.js';
 
-// #30, #38: e.g. a logout route calling signOut() as the app loads, before any
+// #30, #38: e.g. a /logout route calling signOut() as the app loads, before any
 // provider has mounted.
 it('signOut() before any provider mounts throws, and leaves the stored session to sign in', async () => {
   arcgis.hasStoredSession('token-1', { persisted: true });

@@ -376,7 +376,9 @@ test('signOut() while the provider is `connecting` throws, and leaves the stored
     await expectStatus(page, 'authenticated');
   } catch {
     throw new Error(
-      `After signOut() threw, the provider did not restore the stored session. ${await describePage(page)}`,
+      'After signOut() threw, the provider did not restore the stored session: check that signOut() in ' +
+        'src/actions.ts throws before it touches storage, then the sign-in effect in ' +
+        `src/ArcGISIdentityProvider.tsx. ${await describePage(page)}`,
     );
   }
   expect(
@@ -494,10 +496,11 @@ test('a /logout route ends a persisted session (#30, #38)', async ({ page }) => 
     "/logout reached `signedOut`, but not through its children's signOut(): check the route in e2e/host/main.tsx.",
   ).toBe(true);
   await expectNoStoredSession(page, 'on /logout');
-  // The portal's answer to the SDK's revoke request: the sign-out button
-  // scenario shows that the portal then rejects the tokens. They can't be
-  // tried here, since the tokens held in the page don't survive the load of
-  // /logout.
+  // The portal's answer to the SDK's revoke request. A success answer alone
+  // doesn't prove it: the portal answers success even for a token it didn't
+  // revoke. The sign-out button scenario shows that the portal then rejects
+  // the tokens. They can't be tried here, since the tokens held in the page
+  // don't survive the load of /logout.
   const answer = await revoked;
   if (!answer) {
     throw new Error(
@@ -508,7 +511,11 @@ test('a /logout route ends a persisted session (#30, #38)', async ({ page }) => 
   if (!answer.success && answer.text.includes(REVOKE_RATE_LIMITED)) {
     throw new Error(`The portal refused to revoke the tokens. ${REVOKE_RATE_LIMITED_ADVICE}`);
   }
-  expect(answer.success, `The portal did not revoke the tokens. It answered: ${answer.text}.`).toBe(true);
+  expect(
+    answer.success,
+    `The portal did not revoke the tokens. It answered: ${answer.text}. The SDK sends this request itself ` +
+      '(OAuthCredential.destroy in @arcgis/core): check the portal and the OAuth app.',
+  ).toBe(true);
 
   await expectSignInAtPortal(
     page,

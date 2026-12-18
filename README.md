@@ -71,7 +71,7 @@ function SignOut() {
   fallback={Fallback}
 >
   {isLogoutRoute ? <SignOut /> : <App />}
-</ArcGISIdentityProvider>
+</ArcGISIdentityProvider>;
 ```
 
 Give it `signInPrompt="onRequest"`, even if the rest of the app keeps the default, `"immediate"`. Then the route works whether or not the user is signed in:
@@ -86,7 +86,7 @@ Give it no `authorize` either. `children` render only once `authorize` passes, s
 On that route:
 
 - **Leave once `fallback` shows `signedOut` or `signInRequired`.**
-- **On `error`, the user is still signed in**: the SDK failed to load, or the stored session couldn't be restored (e.g. on a bad network). Offer `refresh()` (e.g. a "Try again" button). Once it restores the session, `children` render and sign the user out.
+- **On `error`, offer `refresh()`** (e.g. a "Try again" button): the SDK failed to load, or the stored session couldn't be restored (e.g. on a bad network). `refresh()` tries again. A stored session is restored, and `children` sign the user out; with none, the provider lands in `signInRequired`.
 - **Keep the app's content out of the route.** It only signs the user out. Its `children` render, with a live token, for the moment before they call `signOut()`, so render nothing sensitive there.
 - **Don't call `signIn()` there.** After sign-in, the portal sends the browser back to the page sign-in started from. Here that's `/logout`, which signs the user out again as it loads. Link to the app's root instead, with a full page load (a plain `<a href="/">`, not your router's link), where it signs in as usual. The provider reads `signInPrompt` only when it signs in, and a navigation within the page doesn't sign in again, so the provider would stay in `signedOut` or `signInRequired`.
 
