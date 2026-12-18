@@ -37,6 +37,8 @@ Inside the provider's `children`, reading the token never throws while you're st
 - **A cleanup that runs because `children` unmount on sign-out reads the token the session ended with.** It may already be revoked, so a request sent with it can fail.
 - **A read that outlives sign-out (after an `await`, in a timer) throws instead.** Read the token where you use it, not into a variable before an `await`: a captured value doesn't throw, it sends the old token. Cancel in-flight work in your effect cleanup, e.g. with an `AbortController`:
 
+<!-- Keep in sync with the @example of useArcgisToken() in src/hooks.ts. -->
+
 ```tsx
 function FeatureCount({ layerUrl }: { layerUrl: string }) {
   const tokenRef = useArcgisToken();
