@@ -10,40 +10,56 @@ It acts the way the ArcGIS Maps SDK does. It signs users in and out through the 
 > [!WARNING]
 > This package has only been tested with `@arcgis/core` 5.2, and with `react`/`react-dom` 19.3 and 18.3 (CI runs the test suite on both). Its peer dependency range also allows `@arcgis/core` 4.30+, because it uses only APIs those versions provide (the ArcGIS core identity APIs, not the ArcGIS web components). That combination is untested: use it at your own risk. One part has been checked: the SDK internals that Session Persistence relies on (see [Releasing a version](#releasing-a-version), step 2) are the same in `@arcgis/core` 4.30.0 as in 5.2.11.
 
-<!-- TODO: overview and usage. -->
+<!-- TODO: overview. -->
 
-## Installing
+## Usage
 
-The package is published privately to GitHub Packages, so installing it needs a GitHub token.
+<!-- TODO: setting up the provider. A draft to start from: -->
 
-1. Create a **personal access token (classic)** with the `read:packages` scope. GitHub Packages does not accept fine-grained tokens. Your account also needs read access to the package.
-2. Authenticate npm against the registry once per machine:
+```tsx
+import { ArcGISIdentityProvider } from '@gataria/arcgis-identity';
 
-   ```bash
-   npm login --scope=@gataria --auth-type=legacy --registry=https://npm.pkg.github.com
-   ```
+<ArcGISIdentityProvider
+  appId="YOUR_CLIENT_ID"
+  portalUrl="https://your-portal.example.com/portal" // defaults to https://www.arcgis.com
+  fallback={({ status }) => <p>{status === 'connecting' ? 'Signing in…' : status}</p>}
+>
+  <App />
+</ArcGISIdentityProvider>;
+```
 
-   Use your GitHub username, and the token as the password. Or add this line to your user-level `~/.npmrc`:
+### Reading the token
 
-   ```ini
-   //npm.pkg.github.com/:_authToken=YOUR_TOKEN
-   ```
+`useArcgisToken()` returns a ref to the token. Read `tokenRef.current` at the moment you use the token. A token refresh updates the ref without re-rendering your component.
 
-   Keep the token out of your project's repository.
-3. Tell the consuming project where `@gataria` packages live, by adding this `.npmrc` next to its `package.json` (safe to commit):
+Inside the provider's `children`, reading the token never throws while you're still mounted, including in your cleanup. "Never throws" doesn't mean "always usable":
 
-   ```ini
-   @gataria:registry=https://npm.pkg.github.com
-   ```
+- **A cleanup that runs because `children` unmount on sign-out reads the token the session ended with.** It may already be revoked, so a request sent with it can fail.
+- **A read that outlives sign-out (after an `await`, in a timer) throws instead.** Read the token where you use it, not into a variable before an `await`: a captured value doesn't throw, it sends the old token. Cancel in-flight work in your effect cleanup, e.g. with an `AbortController`:
 
-4. Install the package and its peer dependencies:
+```tsx
+function FeatureCount({ layerUrl }: { layerUrl: string }) {
+  const tokenRef = useArcgisToken();
+  const [count, setCount] = useState<number>();
 
-   ```bash
-   npm install @gataria/arcgis-identity
-   npm install @arcgis/core react react-dom   # if not already installed
-   ```
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${layerUrl}/query?f=json&where=1=1&returnCountOnly=true&token=${tokenRef.current}`, {
+      signal: controller.signal,
+    })
+      .then((response) => response.json())
+      .then((body) => setCount(body.count))
+      .catch((error) => {
+        if (!controller.signal.aborted) console.error(error);
+      });
+    return () => controller.abort(); // stop work that would outlive sign-out
+  }, [layerUrl, tokenRef]);
 
-## Signing out
+  return <p>{count ?? '…'} features</p>;
+}
+```
+
+### Signing out
 
 `signOut()` signs the user out of this app, and nothing beyond it. It asks the portal to revoke the app's tokens, and deletes the session the app stored in the browser. It doesn't ask the portal or the user's identity provider to end their own sign-in sessions.
 
@@ -52,7 +68,7 @@ What the user saw at their next sign-in, checked by hand in December 2026 (#34):
 - With an ArcGIS login (username and password), on ArcGIS Online and ArcGIS Enterprise: the portal showed its sign-in form again, whether or not the user had ticked "Keep me signed in".
 - With an SSO account, tried on ArcGIS Enterprise only: the portal showed its sign-in form too, but choosing the identity provider there signed the user straight in, without asking for a password. That's common with SSO: one sign-in at the identity provider usually covers every app that uses it.
 
-### A `/logout` route
+#### A `/logout` route
 
 `signOut()` can end a session only once the SDK has restored it. So a `/logout` route mounts the provider, and calls `signOut()` from its `children`, which render only once that has happened:
 
@@ -89,6 +105,10 @@ On that route:
 - **On `error`, offer `refresh()`** (e.g. a "Try again" button): the SDK failed to load, or the stored session couldn't be restored (e.g. on a bad network). `refresh()` tries again. A stored session is restored, and `children` sign the user out; with none, the provider lands in `signInRequired`.
 - **Keep the app's content out of the route.** It only signs the user out. Its `children` render, with a live token, for the moment before they call `signOut()`, so render nothing sensitive there.
 - **Don't call `signIn()` there.** After sign-in, the portal sends the browser back to the page sign-in started from. Here that's `/logout`, which signs the user out again as it loads. Link to the app's root instead, with a full page load (a plain `<a href="/">`, not your router's link), where it signs in as usual. The provider reads `signInPrompt` only when it signs in, and a navigation within the page doesn't sign in again, so the provider would stay in `signedOut` or `signInRequired`.
+
+## Installing
+
+<!-- TODO: installing from npm, once the package is published there. -->
 
 ## Developing
 
@@ -158,8 +178,20 @@ Releases are published by hand from a maintainer's machine.
 
 ### One-time setup
 
-1. Create a **personal access token (classic)** with the `write:packages` scope (which includes `read:packages`). Your account needs permission to publish packages in the `gataria` organization.
-2. Authenticate npm with that token, as in step 2 of [Installing](#installing).
+1. Create a **personal access token (classic)** with the `write:packages` scope (which includes `read:packages`). GitHub Packages does not accept fine-grained tokens. Your account needs permission to publish packages in the `gataria` organization.
+2. Authenticate npm against the registry once per machine:
+
+   ```bash
+   npm login --scope=@gataria --auth-type=legacy --registry=https://npm.pkg.github.com
+   ```
+
+   Use your GitHub username, and the token as the password. Or add this line to your user-level `~/.npmrc`:
+
+   ```ini
+   //npm.pkg.github.com/:_authToken=YOUR_TOKEN
+   ```
+
+   Keep the token out of the repository.
 
 ### Releasing a version
 

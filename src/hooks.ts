@@ -53,25 +53,39 @@ export function useArcgisIdentity(): ArcGISIdentitySession {
  * The token as a stable ref. A token refresh updates `current` without
  * re-rendering the caller, so e.g. an `<arcgis-map>` never flashes.
  *
- * Inside the provider's `children`, synchronous reads always see a token.
- * A deferred read that outlives sign-out throws rather than returning a
- * stale or empty token.
+ * Inside the provider's `children`, reading `current` never throws while the
+ * caller is still mounted, including in its cleanup. "Never throws" doesn't
+ * mean "always usable":
+ * - A cleanup that runs because `children` unmount on sign-out reads the token
+ *   the session ended with. It may already be revoked.
+ * - A read that outlives sign-out (after an `await`, in a timer) throws
+ *   instead. Read `current` where you use the token, not into a variable
+ *   before an `await`: a captured value doesn't throw, it sends the old token.
+ *   Cancel in-flight work in your effect cleanup (e.g. an `AbortController`).
  *
- * @returns A ref whose identity never changes. Read `current` at the moment you
- * use the token, not once before `await`ing: a read taken early and used
- * after sign-out would send the old token.
+ * @returns A ref whose identity never changes.
  * @throws If called outside `<ArcGISIdentityProvider>`. Reading `current`
  * throws when there is no token (before sign-in completes, or after sign-out).
  *
  * @example
- * function Features({ url }: { url: string }) {
+ * function FeatureCount({ layerUrl }: { layerUrl: string }) {
  *   const tokenRef = useArcgisToken();
+ *   const [count, setCount] = useState<number>();
+ *
  *   useEffect(() => {
  *     const controller = new AbortController();
- *     fetch(`${url}/query?f=json&where=1=1&token=${tokenRef.current}`, { signal: controller.signal });
+ *     fetch(`${layerUrl}/query?f=json&where=1=1&returnCountOnly=true&token=${tokenRef.current}`, {
+ *       signal: controller.signal,
+ *     })
+ *       .then((response) => response.json())
+ *       .then((body) => setCount(body.count))
+ *       .catch((error) => {
+ *         if (!controller.signal.aborted) console.error(error);
+ *       });
  *     return () => controller.abort(); // stop work that would outlive sign-out
- *   }, [url, tokenRef]);
- *   ...
+ *   }, [layerUrl, tokenRef]);
+ *
+ *   return <p>{count ?? '…'} features</p>;
  * }
  */
 export function useArcgisToken(): ArcGISTokenRef {
