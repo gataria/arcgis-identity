@@ -74,6 +74,24 @@ describe('signInPrompt="onRequest" (#16)', () => {
     expect(arcgis.signInInProgress).toBe(false);
   });
 
+  // The SDK holds the restored credential while checkSignInStatus asks the
+  // portal about its token, so a signOut() then ends it.
+  it("signOut() while checkSignInStatus checks a restored session's token ends the session", async () => {
+    arcgis.hasStoredSession('token-1');
+    arcgis.holdPortalRequests();
+    renderProvider();
+    await arcgis.settle();
+    await arcgis.answerPortalRequest(); // the refresh-token exchange
+    expect(status()).toBe('connecting');
+
+    await act(async () => signOut());
+    await arcgis.answerPortalRequest(); // the token check
+
+    expect(status()).toBe('signedOut');
+    expect(arcgis.revokedRefreshTokens).toEqual(['refresh-token']);
+    expect(screen.queryByText('protected')).toBeNull();
+  });
+
   it('signIn() from "signedOut" starts interactive sign-in at once', async () => {
     arcgis.hasStoredSession('token-1');
     renderProvider();
