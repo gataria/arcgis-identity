@@ -2,10 +2,10 @@
 // record in the SDK's storage entry, and whether the portal still accepts its
 // refresh token. Only the record's shape, the package's verdict on it and the
 // portal's yes or no leave the browser, never the record or a token: a failed
-// assertion prints the value it checked. It also carries a flag the host app
-// sets once it renders the provider's `children`.
+// assertion prints the value it checked. It also lets the check call
+// signOut(), and carries a flag the /logout route sets once it has.
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
-import { sharingUrlOf } from '../../src/actions.js';
+import { sharingUrlOf, signOut } from '../../src/actions.js';
 import { holdsSession, STORAGE_KEY } from '../../src/persistence.js';
 import { loadedSdk } from '../../src/sdk.js';
 
@@ -37,8 +37,10 @@ export interface HostHooks {
   portalAcceptsHeldRefreshToken(): Promise<boolean>;
   /** Whether the portal still signs the held access token's user in. */
   portalAcceptsHeldAccessToken(): Promise<boolean>;
-  /** Set once the host app has rendered the provider's `children`. */
-  childrenRendered: boolean;
+  /** Calls signOut(), and returns the message it threw, or `null` if it didn't throw. */
+  trySignOut(): string | null;
+  /** Set once the /logout route has called signOut() and it returned. */
+  signOutRan: boolean;
 }
 
 declare global {
@@ -129,6 +131,14 @@ export function hostHooks(portalUrl: string): HostHooks {
       const response = await fetch(`${restUrl()}/portals/self?${query}`);
       return Boolean((await jsonOf(response))?.user);
     },
-    childrenRendered: false,
+    trySignOut() {
+      try {
+        signOut();
+        return null;
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    },
+    signOutRan: false,
   };
 }

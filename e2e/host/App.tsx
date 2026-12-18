@@ -1,6 +1,7 @@
 // A minimal host app for the real-portal check: the package from src/ with the
 // real SDK. It shows the status and whether there is a token, never the token
 // itself, so a failure screenshot can't leak one.
+import type { ReactNode } from 'react';
 import {
   ArcGISIdentityProvider,
   type ArcGISIdentityProviderProps,
@@ -19,9 +20,6 @@ function Status({ status }: { status: string }) {
 }
 
 function SignedIn() {
-  // Set while rendering, not in an effect: the check asks whether `children`
-  // rendered at all, even for a render React then throws away.
-  window.__host.childrenRendered = true;
   const { status, persistencePromptPending, persist, signOut } = useArcgisIdentity();
   const token = useArcgisTokenValue();
   return (
@@ -61,7 +59,13 @@ function SignInButton() {
   );
 }
 
-export function App({ appId, portalUrl, signInPrompt }: HostSettings) {
+/** `children` replaces the signed-in page, e.g. with a /logout route's sign-out. */
+export function App({
+  appId,
+  portalUrl,
+  signInPrompt,
+  children = <SignedIn />,
+}: HostSettings & { children?: ReactNode }) {
   return (
     <ArcGISIdentityProvider
       appId={appId}
@@ -76,7 +80,7 @@ export function App({ appId, portalUrl, signInPrompt }: HostSettings) {
         </main>
       )}
     >
-      <SignedIn />
+      {children}
     </ArcGISIdentityProvider>
   );
 }

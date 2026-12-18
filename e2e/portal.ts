@@ -164,9 +164,46 @@ export function portalAcceptsHeldAccessToken(page: Page): Promise<boolean> {
   return page.evaluate(() => window.__host.portalAcceptsHeldAccessToken());
 }
 
-/** Whether the host app has rendered the provider's `children` since the page loaded. */
-export function childrenRendered(page: Page): Promise<boolean> {
-  return page.evaluate(() => window.__host.childrenRendered);
+/** Whether the /logout route has called signOut() since the page loaded, and it returned. */
+export function signOutRan(page: Page): Promise<boolean> {
+  return page.evaluate(() => window.__host.signOutRan);
+}
+
+/** Calls signOut() in the page: the message it threw, or `null` if it didn't throw. */
+export function trySignOut(page: Page): Promise<string | null> {
+  return page.evaluate(() => window.__host.trySignOut());
+}
+
+export interface HeldRequest {
+  /** Whether the page has sent the request, which is now held. */
+  sent(): boolean;
+  /** Lets the held request through to the portal. */
+  release(): Promise<void>;
+}
+
+/**
+ * Holds the page's next request to the portal's `/oauth2/token`, from now on,
+ * until `release()`. While restoring a stored session, that is the SDK's
+ * exchange of its refresh token (_getOAuthToken in @arcgis/core
+ * identity/IdentityManagerBase.js).
+ */
+export async function holdTokenRequest(page: Page): Promise<HeldRequest> {
+  const origin = hostOrigin();
+  let held: Route | undefined;
+  await page.route(
+    (url) => url.origin !== origin && /\/oauth2\/token\/?$/.test(url.pathname),
+    (route) => {
+      held = route;
+    },
+    { times: 1 },
+  );
+  return {
+    sent: () => held !== undefined,
+    release: async () => {
+      if (!held) throw new Error('No request to /oauth2/token is held');
+      await held.continue();
+    },
+  };
 }
 
 /** Whether `url` is a request to the portal to revoke a session's tokens. */
@@ -174,7 +211,7 @@ function isRevokeRequest(url: string): boolean {
   return /\/oauth2\/revokeToken\/?$/.test(new URL(url).pathname);
 }
 
-interface RevokeAnswer {
+export interface RevokeAnswer {
   /** Whether the portal answered `{"success": true}`. */
   success: boolean;
   /** Its HTTP status and body, for failure messages. */
@@ -212,6 +249,14 @@ export const REVOKE_RATE_LIMITED_ADVICE =
   'limits how often tokens can be revoked").';
 
 /**
+ * The portal's answer to the next request to revoke tokens, from now on.
+ * Rejects if none comes in time.
+ */
+export async function nextRevokeAnswer(page: Page): Promise<RevokeAnswer> {
+  return readRevokeAnswer(await page.waitForResponse((response) => isRevokeRequest(response.url())));
+}
+
+/**
  * Records the portal's answers to requests to revoke tokens, from now on. The
  * returned function lists the answers so far, for failure messages.
  */
@@ -243,11 +288,11 @@ export async function signOutIfSignedIn(page: Page): Promise<void> {
     .waitFor({ state: 'attached' })
     .catch(() => {});
   if (!(await signOutButton.isVisible())) return;
-  const revoked = page.waitForResponse((response) => isRevokeRequest(response.url()));
+  const revoked = nextRevokeAnswer(page);
   await signOutButton.click();
   let answer: RevokeAnswer;
   try {
-    answer = await readRevokeAnswer(await revoked);
+    answer = await revoked;
   } catch {
     // Not Playwright missing it: it sees the answer to the SDK's `keepalive`
     // request in Chromium (seen on an ArcGIS Enterprise portal, December 2026).
