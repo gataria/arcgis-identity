@@ -3,54 +3,47 @@
 import { render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { arcgis } from '../test/arcgis-fake/index.js';
+import { SIGN_OUT_BEFORE_RESTORE, SIGN_OUT_BEFORE_SDK } from './actions.js';
 import { ArcGISIdentityProvider, signOut } from './index.js';
 
-/** Renders the provider; the returned function says whether `children` ever rendered. */
-function renderProvider(): () => boolean {
-  let childrenRendered = false;
-  function Protected() {
-    childrenRendered = true;
-    return <p>protected</p>;
-  }
+function renderProvider() {
   render(
     <ArcGISIdentityProvider appId="app-123" fallback={({ status }) => <p>{status}</p>}>
-      <Protected />
+      <p>protected</p>
     </ArcGISIdentityProvider>,
   );
-  return () => childrenRendered;
 }
 
-// #10, #36: signOut's destroy runs once the SDK import lands, just after the
-// provider has called getCredential, which is still waiting for the portal
-// before it reads the stored session.
-it('signOut() while the provider is still loading the SDK ends the session', async () => {
+/** The stored session survived: nothing was revoked, its record is still in storage, and the user is signed in. */
+function expectSessionKept() {
+  expect(screen.getByText('protected')).toBeTruthy();
+  expect(arcgis.revokedRefreshTokens).toEqual([]);
+  expect(localStorage.getItem('esriJSAPIOAuth') ?? '').toContain('app-123');
+}
+
+// #10, #38: the provider is still loading the SDK.
+it('signOut() while the provider is still loading the SDK throws, and sign-in goes on', async () => {
   arcgis.hasStoredSession('token-1', { persisted: true });
-  const childrenRendered = renderProvider();
+  renderProvider();
   expect(screen.getByText('connecting')).toBeTruthy();
 
-  signOut(); // the SDK import is still pending: signOut takes its async branch
+  expect(() => signOut()).toThrow(SIGN_OUT_BEFORE_SDK);
   await arcgis.settle();
 
-  expect(screen.getByText('signedOut')).toBeTruthy();
-  expect(childrenRendered()).toBe(false);
-  expect(arcgis.revokedRefreshTokens).toEqual(['refresh-token']);
-  expect(localStorage.getItem('esriJSAPIOAuth') ?? '').not.toContain('app-123');
+  expectSessionKept();
 });
 
-// #36: getCredential has read the stored session, but holds no credential
+// #36, #38: getCredential has read the stored session, but holds no credential
 // until the portal answers its refresh-token exchange.
-it("signOut() while getCredential exchanges the stored session's refresh token ends the session", async () => {
+it("signOut() while getCredential exchanges the stored session's refresh token throws, and sign-in goes on", async () => {
   arcgis.hasStoredSession('token-1', { persisted: true });
   arcgis.holdPortalRequests();
-  const childrenRendered = renderProvider();
+  renderProvider();
   await arcgis.settle();
   await arcgis.answerPortalRequest(); // the portal's server info
 
-  signOut();
+  expect(() => signOut()).toThrow(SIGN_OUT_BEFORE_RESTORE);
   await arcgis.answerPortalRequest(); // the refresh-token exchange
 
-  expect(screen.getByText('signedOut')).toBeTruthy();
-  expect(childrenRendered()).toBe(false);
-  expect(arcgis.revokedRefreshTokens).toEqual(['refresh-token']);
-  expect(localStorage.getItem('esriJSAPIOAuth') ?? '').not.toContain('app-123');
+  expectSessionKept();
 });

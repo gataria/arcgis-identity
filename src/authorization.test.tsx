@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { arcgis } from '../test/arcgis-fake/index.js';
-import { type ArcGISIdentityFallbackState, ArcGISIdentityProvider, useArcgisIdentity } from './index.js';
+import { type ArcGISIdentityFallbackState, ArcGISIdentityProvider, signOut, useArcgisIdentity } from './index.js';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -131,6 +131,27 @@ describe('authorization gate', () => {
 
     expect(authorize).toHaveBeenCalledTimes(2);
     expect(screen.getByText('protected')).toBeTruthy();
+  });
+
+  // #38: the user holds a credential in both, so signOut() can end it at once.
+  it.each([
+    ['"unauthorized"', async () => false],
+    [
+      '"error" after the policy threw',
+      async () => {
+        throw new Error('policy endpoint unreachable');
+      },
+    ],
+  ])('signOut() in %s ends the session', async (_, authorize) => {
+    arcgis.hasStoredSession('token-1');
+    const { lastState } = renderGated(authorize);
+    await arcgis.settle();
+
+    await act(async () => signOut());
+
+    expect(lastState()).toEqual({ status: 'signedOut' });
+    expect(arcgis.revokedRefreshTokens).toEqual(['refresh-token']);
+    expect(sessionStorage.getItem('esriJSAPIOAuth') ?? '').not.toContain('app-123');
   });
 
   it('keeps the gate shut if the session ends while the policy is pending', async () => {

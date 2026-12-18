@@ -1,30 +1,25 @@
 // Its own file: sdk.ts caches the loaded SDK per module instance, and this test
-// needs signOut()'s SDK import to be the first in the file.
+// needs signOut() to run before anything in the file has loaded it.
 import { render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { arcgis } from '../test/arcgis-fake/index.js';
+import { SIGN_OUT_BEFORE_SDK } from './actions.js';
 import { ArcGISIdentityProvider, signOut } from './index.js';
 
-// #30: a logout route calling signOut() as the app loads, before any provider
-// has mounted, and the SDK loads normally.
-it('signOut() before any provider mounts ends the stored session', async () => {
+// #30, #38: e.g. a logout route calling signOut() as the app loads, before any
+// provider has mounted.
+it('signOut() before any provider mounts throws, and leaves the stored session to sign in', async () => {
   arcgis.hasStoredSession('token-1', { persisted: true });
-  let childrenRendered = false;
-  function Protected() {
-    childrenRendered = true;
-    return <p>protected</p>;
-  }
 
-  signOut();
+  expect(() => signOut()).toThrow(SIGN_OUT_BEFORE_SDK);
   render(
     <ArcGISIdentityProvider appId="app-123" fallback={({ status }) => <p>{status}</p>}>
-      <Protected />
+      <p>protected</p>
     </ArcGISIdentityProvider>,
   );
   await arcgis.settle();
 
-  expect(screen.getByText('signedOut')).toBeTruthy();
-  expect(childrenRendered).toBe(false);
-  expect(localStorage.getItem('esriJSAPIOAuth') ?? '').not.toContain('app-123');
-  expect(sessionStorage.getItem('esriJSAPIOAuth') ?? '').not.toContain('app-123');
+  expect(screen.getByText('protected')).toBeTruthy();
+  expect(arcgis.revokedRefreshTokens).toEqual([]);
+  expect(localStorage.getItem('esriJSAPIOAuth') ?? '').toContain('app-123');
 });

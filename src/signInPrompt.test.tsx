@@ -63,6 +63,17 @@ describe('signInPrompt="onRequest" (#16)', () => {
     expect(screen.getByText('protected')).toBeTruthy();
   });
 
+  // #38: nothing is stored, so there is nothing to end.
+  it('signOut() in "signInRequired" does nothing', async () => {
+    renderProvider();
+    await arcgis.settle();
+
+    await act(async () => signOut());
+
+    expect(status()).toBe('signInRequired');
+    expect(arcgis.signInInProgress).toBe(false);
+  });
+
   it('signIn() from "signedOut" starts interactive sign-in at once', async () => {
     arcgis.hasStoredSession('token-1');
     renderProvider();
