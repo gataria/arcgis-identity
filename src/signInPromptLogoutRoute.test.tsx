@@ -54,5 +54,6 @@ describe('a /logout route', () => {
     expect(signOuts).toBe(2);
     expect(screen.getByText('signedOut')).toBeTruthy();
     expect(arcgis.revokedRefreshTokens).toEqual(['refresh-token']);
+    expect(localStorage.getItem('esriJSAPIOAuth') ?? '').not.toContain('app-123');
   });
 });

@@ -135,17 +135,18 @@ describe('authorization gate', () => {
 
   // #38: the user holds a credential in both, so signOut() can end it at once.
   it.each([
-    ['"unauthorized"', async () => false],
+    ['unauthorized', async () => false],
     [
-      '"error" after the policy threw',
+      'error',
       async () => {
         throw new Error('policy endpoint unreachable');
       },
     ],
-  ])('signOut() in %s ends the session', async (_, authorize) => {
+  ])('signOut() in "%s" from the policy ends the session', async (status, authorize) => {
     arcgis.hasStoredSession('token-1');
     const { lastState } = renderGated(authorize);
     await arcgis.settle();
+    expect(lastState()?.status).toBe(status);
 
     await act(async () => signOut());
 
