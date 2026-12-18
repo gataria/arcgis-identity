@@ -2,7 +2,7 @@
   "name": "@gataria/arcgis-identity",
   "version": "0.1.1",
   "description": "Headless React provider and hooks for authenticating a browser user against an ArcGIS Online/Enterprise portal.",
-  "license": "UNLICENSED",
+  "license": "CC0-1.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
