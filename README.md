@@ -2,35 +2,96 @@
 
 Headless React provider and hooks for signing a browser user in to an ArcGIS Online or Enterprise portal.
 
-It acts the way the ArcGIS Maps SDK does. It signs users in and out through the SDK's `IdentityManager` methods, and doesn't work around the SDK's limits. It goes beyond the SDK in one place, Session Persistence: to keep a session after the tab closes, it moves the SDK's stored session record to `localStorage` itself. [ADR-0004](docs/adr/0004-act-the-way-the-maps-sdk-does.md) says why.
+This package uses the ArcGIS Maps SDK for JavaScript to sign users in and out; it uses the SDK's `IdentityManager` methods, and it's designed to be drag-and-droppable into ArcGIS React apps without hassle or modifications of the SDK.
+
+However, this package provides **one** extra feature: session persistence for SSO accounts, not just ArcGIS accounts. ArcGIS login portals don't give users signing in through SSO portals the ability to persist their session ("keep me signed in"); this library provides that.
+
+## Notices
 
 > [!NOTE]
-> This package started as an experiment in AI agent-assisted development with Claude. I am working in good faith to make this package workable for production environments, including by incorporating my own human review; however, I provide no warranty or guarantees here.
+> This package started as an experiment in AI agent-assisted development with Claude. I am working in good faith to make this package workable for production environments, including by incorporating my own human review; however, I provide no warranty or guarantees here. Implement this into your own projects at your own risk.
 
 > [!WARNING]
 > This package has only been tested with `@arcgis/core` 5.2, and with `react`/`react-dom` 19.3 and 18.3 (CI runs the test suite on both). Its peer dependency range also allows `@arcgis/core` 4.30+, because it uses only APIs those versions provide (the ArcGIS core identity APIs, not the ArcGIS web components). That combination is untested: use it at your own risk. One part has been checked: the SDK internals that Session Persistence relies on (see [Releasing a version](#releasing-a-version), step 2) are the same in `@arcgis/core` 4.30.0 as in 5.2.11.
 
-<!-- TODO: overview. -->
-
 ## Usage
 
-<!-- TODO: setting up the provider. A draft to start from: -->
+### Provider
+
+A basic way to set up the provider is as follows:
+
+At the root of your app, (e.g., in a [Custom App with Next.js's Pages router](https://nextjs.org/docs/pages/building-your-application/routing/custom-app), or in the root `App` component in a Vite app), wrap your app in the `ArcGISIdentityProvider`, filling in the app ID with the client ID from your [OAuth 2.0 with user authentication credentials](https://developers.arcgis.com/documentation/security-and-authentication/user-authentication/oauth-credentials-user/location-platform/) on your ArcGIS portal.
+   - If your organization uses ArcGIS Enterprise instead of ArcGIS Online, use the [portal URL with its web adapter](https://developers.arcgis.com/javascript/latest/arcgis-organization-portals/#connect-to-arcgis-enterprise-portal) for the `portalUrl` prop.
 
 ```tsx
 import { ArcGISIdentityProvider } from '@gataria/arcgis-identity';
 
+// portalUrl defaults to https://www.arcgis.com if not given
 <ArcGISIdentityProvider
   appId="YOUR_CLIENT_ID"
-  portalUrl="https://your-portal.example.com/portal" // defaults to https://www.arcgis.com
-  fallback={({ status }) => <p>{status === 'connecting' ? 'Signing in…' : status}</p>}
+  portalUrl="https://your-portal.example.com/portal"
 >
   <App />
 </ArcGISIdentityProvider>;
 ```
 
-### Reading the token
+This provider protects `children` of the `ArcGISIdentityProvider` from being rendered before the user is signed in.
 
-`useArcgisToken()` returns a ref to the token. Read `tokenRef.current` at the moment you use the token. A token refresh updates the ref without re-rendering your component.
+> **An important note**: this provider boundary doesn't stop unauthorized users from reading your app's JS bundle—it just stops them from interacting with the app. This is useful for gating these apps against benign unauthorized access, but more robust security should be put in place to ensure that these apps, and the data they access, are only accessible by authorized users.
+
+Different fallbacks can also be rendered in place of the provider's `children`; these can be set by passing a function returning a React component into the `fallback` prop:
+
+```tsx
+<ArcGISIdentityProvider
+   fallback={({ status, error }) => {
+      if (status === 'connecting')
+         /* The SDK's busy fetching a credential from storage (if any) or redirecting the user to the portal sign-in page - render a message like "Signing in..." here. */
+      if (status === 'authorizing')
+         /* We're running the function passed in as the `authorize` prop to this component - the user might not care about this distinction, so consider combining the `connecting` and `authorizing` cases together. */
+      if (status === 'unauthorized')
+         /* The user's not authorized to access this app - render a message like "You don't have access to this app." */
+      if (status === 'signedOut')
+         /* The user's been signed out of this app - render a message like "You have been signed out." */
+      if (status === 'signInRequired')
+         /* Shown when a user's signed out and the signInPrompt prop is set to "onRequest". Provide a button that triggers the signIn() function returned by the useArcgisIdentity hook to proceed with the sign-in process. */
+      if (status === 'error')
+         /* Shown when we fail to get a valid credential, or the SDK itself fails to load. Provide a button that triggers the refresh() function returned by the useArcgisIdentity hook to retry the sign-in process (and the SDK import, in case that failed). Optionally, you can also display or log the error here with the "error" property passed into this fallback function. */
+      /* 'authenticated' is also a valid status, but there isn't a valid fallback for it, since children are rendered when we reach it. */
+   }}
+>
+```
+
+The provider's `children` can additionally be protected behind a Promise, passed in through the `authorize` prop, which allows for custom logic to be executed after the user's signed in, but before the app's shown to the user. Group checks and other authorization logic can be implemented here to further restrict the app's visibility, and the provided `token` parameter can be used to make these checks and ensure that only certain users can interact with the app:
+
+```tsx
+// The 'authorizing' fallback will render while this is resolving.
+<ArcGISIdentityProvider
+   authorize={async (token) => {
+      const response = await fetch(`/api/groups/123/userInGroup?token=${token}`);
+      if (response.ok) return true;
+      else throw "User is not a member of the group for this app.";
+   }}
+>
+```
+
+### Hooks
+
+The provider's children (and some of its fallbacks) can make use of the `useArcgisIdentity`, `useArcgisToken`, and `useArcgisTokenValue` hooks to manage the user's session and use their token for authenticated actions.
+
+#### useArcgisIdentity
+
+`useArcgisIdentity` returns an object with a number of functions and properties pertaining to the user's session.
+
+- `status`: what state the session is in—`connecting`, `authorizing`, `authenticated`, `unauthorized`, `signedOut`, `signInRequired` or `error`.
+- `error`: what the sign-in process or `authorize` function threw to cause an `error` status.
+- `signOut()`: signs the user out of this app and drops any persisted session. Usable from children. See [the signing out section](#signing-out) for more detail on using this function; it's got some limitations to be aware of.
+- `refresh(resourceUrl?)`: refreshes the token for the portal (or the given `resourceUrl`) and resolves to it. In `signedOut`, `signInRequired`, `error` or `unauthorized` fallback components, it signs in again instead, re-running `authorize`, and resolves to `null`. With `signInPrompt="onRequest"`, that sign-in doesn't open the portal's sign-in page: if no session is stored, it lands in `signInRequired` again.
+- `signIn()`: opens the portal's sign-in page or uses a stored session if there is one. This function only does anything under the `signInRequired`, `signedOut`, and `error` statuses' fallback components.
+- `persistencePromptPending`, `persist()`, and `dismissPersistencePrompt()`: a state variable and functions used to control whether a user's session is persisted. When `persistencePromptPending` is true, the app should render a prompt and ask the user whether they want to stay signed in; running `persist()` keeps the session, whereas `dismissPersistencePrompt()` keeps the session temporary/tab-only.
+
+#### useArcgisToken (and useArcgisTokenValue)
+
+`useArcgisToken()` returns a ref to the OAuth access token, with the token accessible through the ref's `current` property. This design allows for components using a token to avoid rerendering whenever the token refreshes. If a component must rerender when the token refreshes, the `useArcgisTokenValue()` hook may be used instead; it returns the token as a string instead of returning an object pointing to the token.
 
 Inside the provider's `children`, reading the token never throws while you're still mounted, including in your cleanup. "Never throws" doesn't mean "always usable":
 
