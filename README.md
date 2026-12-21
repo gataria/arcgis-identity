@@ -4,7 +4,12 @@ Headless React provider and hooks for signing a browser user in to an ArcGIS Onl
 
 This package uses the ArcGIS Maps SDK for JavaScript to sign users in and out; it uses the SDK's `IdentityManager` methods, and it's designed to be drag-and-droppable into ArcGIS React apps without hassle or modifications of the SDK.
 
-However, this package provides **one** extra feature: session persistence for SSO accounts, not just ArcGIS accounts. ArcGIS login portals don't give users signing in through SSO portals the ability to persist their session ("keep me signed in"); this library provides that.
+This package also provides the following features beyond the original capabilities of the SDK:
+
+- Session persistence for ArcGIS _and_ SSO accounts, saved in `localStorage` like the SDK does
+- Access to and management of the ArcGIS session held by the IdentityManager through React hooks
+- Optional extra authorization checks beyond sign-in to ArcGIS portal
+- Optional app gating behind a "sign in" prompt
 
 ## Notices
 
@@ -20,17 +25,17 @@ However, this package provides **one** extra feature: session persistence for SS
 
 A basic way to set up the provider is as follows:
 
-At the root of your app, (e.g., in a [Custom App with Next.js's Pages router](https://nextjs.org/docs/pages/building-your-application/routing/custom-app), or in the root `App` component in a Vite app), wrap your app in the `ArcGISIdentityProvider`, filling in the app ID with the client ID from your [OAuth 2.0 with user authentication credentials](https://developers.arcgis.com/documentation/security-and-authentication/user-authentication/oauth-credentials-user/location-platform/) on your ArcGIS portal.
-   - If your organization uses ArcGIS Enterprise instead of ArcGIS Online, use the [portal URL with its web adapter](https://developers.arcgis.com/javascript/latest/arcgis-organization-portals/#connect-to-arcgis-enterprise-portal) for the `portalUrl` prop.
+At the root of your app, (e.g., in a [Custom App with Next.js's Pages router](https://nextjs.org/docs/pages/building-your-application/routing/custom-app), or in the root `App` component in a Vite app), wrap your app in the `ArcGISIdentityProvider`, filling in the app ID with the client ID from your [OAuth 2.0 with user authentication credentials](https://developers.arcgis.com/documentation/security-and-authentication/user-authentication/oauth-credentials-user/online/) on your ArcGIS portal.
+
+- If your organization uses ArcGIS Enterprise instead of ArcGIS Online, use the [portal URL with its web adapter](https://developers.arcgis.com/javascript/latest/arcgis-organization-portals/#connect-to-arcgis-enterprise-portal) for the `portalUrl` prop.
+- Make sure your app's URL is set on the [redirect URLs](https://developers.arcgis.com/documentation/security-and-authentication/user-authentication/oauth-credentials-user/online/#redirect-urls) section of your app's OAuth 2.0 credentials item on the ArcGIS portal.
+- If your framework uses server-side rendering, make sure that this provider does not use it (e.g. by using [`next/dynamic` in Next.js](https://nextjs.org/docs/pages/guides/lazy-loading#with-no-ssr)). The ArcGIS IdentityManager uses APIs that are only available on the browser, so this provider will throw an error if it renders on the server.
 
 ```tsx
 import { ArcGISIdentityProvider } from '@gataria/arcgis-identity';
 
 // portalUrl defaults to https://www.arcgis.com if not given
-<ArcGISIdentityProvider
-  appId="YOUR_CLIENT_ID"
-  portalUrl="https://your-portal.example.com/portal"
->
+<ArcGISIdentityProvider appId="YOUR_CLIENT_ID" portalUrl="https://your-portal.example.com/portal">
   <App />
 </ArcGISIdentityProvider>;
 ```
@@ -46,37 +51,82 @@ Different fallbacks can also be rendered in place of the provider's `children`; 
    fallback={({ status, error }) => {
       if (status === 'connecting')
          /* The SDK's busy fetching a credential from storage (if any) or redirecting the user to the portal sign-in page - render a message like "Signing in..." here. */
+         return <ConnectingModal />;
       if (status === 'authorizing')
          /* We're running the function passed in as the `authorize` prop to this component - the user might not care about this distinction, so consider combining the `connecting` and `authorizing` cases together. */
+         return <ConnectingModal />;
       if (status === 'unauthorized')
          /* The user's not authorized to access this app - render a message like "You don't have access to this app." */
+         return <UnauthorizedModal />;
       if (status === 'signedOut')
-         /* The user's been signed out of this app - render a message like "You have been signed out." */
+         /* The user's been signed out of this app or their session's ended - render a message like "You have been signed out." */
+         return <SignedOutModal />;
       if (status === 'signInRequired')
-         /* Shown when a user's signed out and the signInPrompt prop is set to "onRequest". Provide a button that triggers the signIn() function returned by the useArcgisIdentity hook to proceed with the sign-in process. */
+         /* Shown when a user's not signed in yet, and the signInPrompt prop is set to "onRequest". Provide a component that, within it, triggers the signIn() function returned by the useArcgisIdentity hook to proceed with the sign-in process. */
+         return <SignInPromptModal />;
       if (status === 'error')
-         /* Shown when we fail to get a valid credential, or the SDK itself fails to load. Provide a button that triggers the refresh() function returned by the useArcgisIdentity hook to retry the sign-in process (and the SDK import, in case that failed). Optionally, you can also display or log the error here with the "error" property passed into this fallback function. */
+         /* Shown when we fail to get a valid credential, or the SDK itself fails to load, or the authorize function throws. Provide a component that, within it, triggers the refresh() function returned by the useArcgisIdentity hook to retry the sign-in process (and the SDK import, in case that failed). Optionally, you can also display or log the error here with the "error" property passed into this fallback function. */
+         return <ErrorModal />;
       /* 'authenticated' is also a valid status, but there isn't a valid fallback for it, since children are rendered when we reach it. */
    }}
+   /* other props... */
 >
 ```
 
-The provider's `children` can additionally be protected behind a Promise, passed in through the `authorize` prop, which allows for custom logic to be executed after the user's signed in, but before the app's shown to the user. Group checks and other authorization logic can be implemented here to further restrict the app's visibility, and the provided `token` parameter can be used to make these checks and ensure that only certain users can interact with the app:
+The provider's `children` can additionally be protected behind an asynchronous function, passed in through the `authorize` prop, which allows for custom logic to be executed after the user's signed in, but before the app's shown to the user. Group checks and other authorization logic can be implemented here to further restrict the app's visibility, and the provided `token` parameter can be used to make these checks and ensure that only certain users can interact with the app:
 
 ```tsx
 // The 'authorizing' fallback will render while this is resolving.
 <ArcGISIdentityProvider
    authorize={async (token) => {
-      const response = await fetch(`/api/groups/123/userInGroup?token=${token}`);
-      if (response.ok) return true;
-      else throw "User is not a member of the group for this app.";
+      try {
+         const response = await fetch(`/api/groups/123/userInGroup?token=${token}`);
+         if (response.ok) return true;
+         else if (response.status === 403) return false;
+         else throw "Invalid response from API";
+      } catch (error) {
+         throw new Error("Something went wrong while checking if the user is a member of the group for this app.", { cause: error });
+      }
    }}
 >
 ```
 
+This provider also allows for rendering a sign-in prompt for users—useful when you want users to choose when to sign in, instead of being sent to the portal's sign-in page as soon as the app loads:
+
+```tsx
+// SignInPromptModal.tsx
+import { useArcgisIdentity } from '@gataria/arcgis-identity';
+
+export default function SignInPromptModal() {
+   const { signIn } = useArcgisIdentity();
+
+   return (
+      <Modal>
+         <Modal.Message>
+            With power comes great responsibility—use this app with caution!
+         </Modal.Message>
+         <Modal.Action onClick={signIn}>Sign in</Modal.Action>
+      </Modal>
+   );
+}
+
+// App.tsx
+<ArcGISIdentityProvider
+   signInPrompt="onRequest"
+   fallback={({ status }) => {
+      /* ... */
+      if (status === 'signInRequired')
+         return <SignInPromptModal />
+      /* ... */
+   }}
+>
+```
+
+Lastly, for more control over the authentication process performed by this provider, the `oauthOptions` prop may be used to modify the parameters used by the [OAuthInfo](https://developers.arcgis.com/javascript/latest/references/core/identity/OAuthInfo/) class used by this provider.
+
 ### Hooks
 
-The provider's children (and some of its fallbacks) can make use of the `useArcgisIdentity`, `useArcgisToken`, and `useArcgisTokenValue` hooks to manage the user's session and use their token for authenticated actions.
+The provider's children and its fallbacks can make use of the `useArcgisIdentity`, `useArcgisToken`, and `useArcgisTokenValue` hooks to manage the user's session and use their token for authenticated actions.
 
 #### useArcgisIdentity
 
@@ -91,7 +141,7 @@ The provider's children (and some of its fallbacks) can make use of the `useArcg
 
 #### useArcgisToken (and useArcgisTokenValue)
 
-`useArcgisToken()` returns a ref to the OAuth access token, with the token accessible through the ref's `current` property. This design allows for components using a token to avoid rerendering whenever the token refreshes. If a component must rerender when the token refreshes, the `useArcgisTokenValue()` hook may be used instead; it returns the token as a string instead of returning an object pointing to the token.
+`useArcgisToken()` returns a ref to the OAuth access token, with the token accessible through the ref's `current` property. This design allows for components using a token to avoid rerendering whenever the token refreshes. If a component must rerender when the token refreshes, the `useArcgisTokenValue()` hook may be used instead; it returns the token as a string (or null when there's no token, e.g. before sign-in or after sign-out) instead of returning an object pointing to the token.
 
 Inside the provider's `children`, reading the token never throws while you're still mounted, including in your cleanup. "Never throws" doesn't mean "always usable":
 
