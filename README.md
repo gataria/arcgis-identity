@@ -19,6 +19,9 @@ This package also provides the following features beyond the original capabiliti
 > [!NOTE]
 > This package started as an experiment in AI agent-assisted development with Claude. I've worked in good faith to make this package suitable for use in organizations using ArcGIS, including by incorporating my own human review; however, I provide no warranty or guarantees here. Implement this into your own projects at your own risk.
 
+> [!CAUTION]
+> This provider boundary doesn't stop unauthorized users from reading your app's JS bundle—it just stops them from interacting with the app when it's simply navigated to. This is useful for gating these apps against benign unauthorized access, but more robust security should be put in place to ensure that these apps, and the data they access, are only accessible by authorized users.
+
 > [!WARNING]
 > This package has only been tested with `@arcgis/core` 5.2, and with `react`/`react-dom` 19.3 and 18.3 (CI runs the test suite on both). Its peer dependency range also allows `@arcgis/core` 4.30+, because it uses only APIs those versions provide (the ArcGIS core identity APIs, not the ArcGIS web components). That combination is untested: use it at your own risk. One part has been checked: the SDK internals that Session Persistence relies on (see [Releasing a version](#releasing-a-version), step 2) are the same in `@arcgis/core` 4.30.0 as in 5.2.11.
 
@@ -44,8 +47,6 @@ import { ArcGISIdentityProvider } from 'arcgis-identity';
 ```
 
 This provider protects `children` of the `ArcGISIdentityProvider` from being rendered before the user is signed in.
-
-> **An important note**: this provider boundary doesn't stop unauthorized users from reading your app's JS bundle—it just stops them from interacting with the app. This is useful for gating these apps against benign unauthorized access, but more robust security should be put in place to ensure that these apps, and the data they access, are only accessible by authorized users.
 
 Different fallbacks can also be rendered in place of the provider's `children`; these can be set by passing a function returning a React component into the `fallback` prop:
 
