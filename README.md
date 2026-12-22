@@ -1,4 +1,4 @@
-# @gataria/arcgis-identity
+# arcgis-identity
 
 Headless React provider and hooks for signing a browser user in to an ArcGIS Online or Enterprise portal.
 
@@ -32,7 +32,7 @@ At the root of your app, (e.g., in a [Custom App with Next.js's Pages router](ht
 - If your framework uses server-side rendering, make sure that this provider does not use it (e.g. by using [`next/dynamic` in Next.js](https://nextjs.org/docs/pages/guides/lazy-loading#with-no-ssr)). The ArcGIS IdentityManager uses APIs that are only available on the browser, so this provider will throw an error if it renders on the server.
 
 ```tsx
-import { ArcGISIdentityProvider } from '@gataria/arcgis-identity';
+import { ArcGISIdentityProvider } from 'arcgis-identity';
 
 // portalUrl defaults to https://www.arcgis.com if not given
 <ArcGISIdentityProvider appId="YOUR_CLIENT_ID" portalUrl="https://your-portal.example.com/portal">
@@ -95,7 +95,7 @@ This provider also allows for rendering a sign-in prompt for users—useful when
 
 ```tsx
 // SignInPromptModal.tsx
-import { useArcgisIdentity } from '@gataria/arcgis-identity';
+import { useArcgisIdentity } from 'arcgis-identity';
 
 export default function SignInPromptModal() {
    const { signIn } = useArcgisIdentity();
