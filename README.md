@@ -227,7 +227,11 @@ On that route:
 
 ## Installing
 
-<!-- TODO: installing from npm, once the package is published there. -->
+```bash
+npm install arcgis-identity @arcgis/core react react-dom
+```
+
+`@arcgis/core` (4.30 or later), `react` and `react-dom` (18 or 19) are peer dependencies. Your app installs them, and the package uses your app's copies. Leave out any your app already has.
 
 ## Developing
 
@@ -297,20 +301,14 @@ Releases are published by hand from a maintainer's machine.
 
 ### One-time setup
 
-1. Create a **personal access token (classic)** with the `write:packages` scope (which includes `read:packages`). GitHub Packages does not accept fine-grained tokens. Your account needs permission to publish packages in the `gataria` organization.
-2. Authenticate npm against the registry once per machine:
+1. **An npm account with two-factor authentication turned on.** npm requires it to publish.
+2. **Log in:**
 
    ```bash
-   npm login --scope=@gataria --auth-type=legacy --registry=https://npm.pkg.github.com
+   npm login
    ```
 
-   Use your GitHub username, and the token as the password. Or add this line to your user-level `~/.npmrc`:
-
-   ```ini
-   //npm.pkg.github.com/:_authToken=YOUR_TOKEN
-   ```
-
-   Keep the token out of the repository.
+   It opens npm's sign-in page in your browser. Don't create an access token: releases are published by hand, and `npm publish` asks for your second factor each time. If `npm publish` later says you aren't logged in, run `npm login` again.
 
 ### Releasing a version
 
@@ -350,7 +348,7 @@ Releases are published by hand from a maintainer's machine.
 5. Bump the version. This commits the new version and tags it `vX.Y.Z`:
 
    ```bash
-   npm version 0.1.0   # the first release; afterwards: npm version patch | minor | major
+   npm version minor   # 0.2.0, the first release on npm; afterwards: npm version patch | minor | major
    ```
 
    While the version is `0.x`, a `minor` bump may contain breaking changes.
@@ -360,14 +358,14 @@ Releases are published by hand from a maintainer's machine.
    npm publish
    ```
 
-   This runs the Biome lint and format check, typechecks, runs the tests and builds `dist/` first. Any failure stops the publish. The package goes to GitHub Packages (set by `publishConfig`), never to npmjs.org.
+   This runs the Biome lint and format check, typechecks, runs the tests and builds `dist/` first. Any failure stops the publish. The package goes to npmjs.org as a public package (set by `publishConfig`). npm asks for your second factor before it uploads.
 7. Push the version commit and its tag:
 
    ```bash
    git push --follow-tags
    ```
 
-8. Check the release on the repository's **Packages** page on GitHub. A newly published package is **private**. Change its visibility and access under the package's settings.
+8. Check the release on the package's page, https://www.npmjs.com/package/arcgis-identity. It should show the new version, the README and the licence.
 
 If `npm publish` fails after step 5, fix the problem and run `npm publish` again without bumping the version. To abandon the release instead, delete the tag and the version commit before pushing anything:
 
