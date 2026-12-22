@@ -11,9 +11,10 @@ This package also provides the following features beyond the original capabiliti
 - Optional extra authorization checks beyond sign-in to ArcGIS portal
 - Optional app gating behind a "sign in" prompt
 
-This package is not affiliated with or endorsed by Esri.
-
 ## Notices
+
+> [!NOTE]
+> This package is not affiliated with or endorsed by Esri.
 
 > [!NOTE]
 > This package started as an experiment in AI agent-assisted development with Claude. I've worked in good faith to make this package suitable for use in organizations using ArcGIS, including by incorporating my own human review; however, I provide no warranty or guarantees here. Implement this into your own projects at your own risk.
