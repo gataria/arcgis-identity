@@ -11,10 +11,12 @@ This package also provides the following features beyond the original capabiliti
 - Optional extra authorization checks beyond sign-in to ArcGIS portal
 - Optional app gating behind a "sign in" prompt
 
+This package is not affiliated with or endorsed by Esri.
+
 ## Notices
 
 > [!NOTE]
-> This package started as an experiment in AI agent-assisted development with Claude. I am working in good faith to make this package workable for production environments, including by incorporating my own human review; however, I provide no warranty or guarantees here. Implement this into your own projects at your own risk.
+> This package started as an experiment in AI agent-assisted development with Claude. I've worked in good faith to make this package suitable for use in organizations using ArcGIS, including by incorporating my own human review; however, I provide no warranty or guarantees here. Implement this into your own projects at your own risk.
 
 > [!WARNING]
 > This package has only been tested with `@arcgis/core` 5.2, and with `react`/`react-dom` 19.3 and 18.3 (CI runs the test suite on both). Its peer dependency range also allows `@arcgis/core` 4.30+, because it uses only APIs those versions provide (the ArcGIS core identity APIs, not the ArcGIS web components). That combination is untested: use it at your own risk. One part has been checked: the SDK internals that Session Persistence relies on (see [Releasing a version](#releasing-a-version), step 2) are the same in `@arcgis/core` 4.30.0 as in 5.2.11.
