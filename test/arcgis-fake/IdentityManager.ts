@@ -52,6 +52,9 @@
  *   about-to-expire record stays in localStorage or sessionStorage, left
  *   behind once the user signs in again.
  *
+ * `Portal` is modelled in `./Portal.ts`, whose header lists what it models.
+ * `arcgis.holdPortalRequests()` holds its load request too.
+ *
  * Beside the SDK, `arcgis.failNextImport` models the browser or bundler: a
  * dynamic import of the SDK that fails once (a chunk that didn't download),
  * then succeeds. Its comment says where that holds and where it is unverified.
@@ -220,6 +223,7 @@ class FakeIdentityManager {
   portalsKnown = new Set<string>();
   holdingPortalRequests = false;
   heldPortalRequests: (() => void)[] = [];
+  portalLoadFailure: Error | null = null;
 
   reset() {
     this.oAuthInfos = [];
@@ -236,6 +240,7 @@ class FakeIdentityManager {
     revokedRefreshTokens.length = 0;
     this.holdingPortalRequests = false;
     this.heldPortalRequests = [];
+    this.portalLoadFailure = null;
   }
 
   /**
@@ -243,7 +248,7 @@ class FakeIdentityManager {
    * event-loop turn, never in the same one; or, while the test holds portal
    * requests, once the test answers it.
    */
-  private portalRequest(): Promise<void> {
+  portalRequest(): Promise<void> {
     return new Promise((resolve) => {
       if (this.holdingPortalRequests) this.heldPortalRequests.push(() => resolve());
       else setTimeout(resolve, 0);

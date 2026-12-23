@@ -25,6 +25,9 @@
 // without opening the portal's sign-in page again, and that a /logout route
 // opened while signed out stays in the app.
 //
+// The `Portal` scenario (#52) checks that a loaded `Portal` has the signed-in
+// user, keeps it after sign-out, and then queries without a token.
+//
 // The smoke test (#42) checks that a host app loads the SDK, that
 // SDK_CLASS_NAMES finds its chunks, and that the app sends the browser to the
 // portal's sign-in page, without signing in. It runs on all three builds.
@@ -40,12 +43,16 @@ import {
   countSdkChunks,
   describePage,
   expectStatus,
+  fetchUserItems,
   holdTokenRequest,
   holdTokens,
+  loadPortal,
   nextRevokeAnswer,
   openSignInForm,
   portalAcceptsHeldAccessToken,
   portalAcceptsHeldRefreshToken,
+  portalUsername,
+  queryPortal,
   REVOKE_RATE_LIMITED,
   REVOKE_RATE_LIMITED_ADVICE,
   type RevokeAnswer,
@@ -568,4 +575,54 @@ test('with signInPrompt="onRequest", sign-in waits for signIn(), and /logout whi
     'With signInPrompt="onRequest", opening /logout while signed out went to the portal: check `restoreSession` in ' +
       'src/actions.ts.',
   ).toBe(tripsBeforeLogout);
+});
+
+test('a Portal loads with the signed-in user, and keeps it after signOut() but queries without a token (#52)', async ({
+  page,
+}) => {
+  await signIn(page);
+  await expectStatus(page, 'authenticated');
+  const isTestAccount = async () => (await portalUsername(page))?.toLowerCase() === env.username.toLowerCase();
+  const query = `owner:"${env.username}"`;
+
+  await loadPortal(page);
+  expect(await isTestAccount(), "The loaded Portal's user is not the test account.").toBe(true);
+  const signedIn = await queryPortal(page, query);
+  expect(signedIn.report, 'queryItems() failed while signed in.').toHaveProperty('total');
+  // Without this, a token the check can't see would pass for no token after sign-out.
+  expect(
+    signedIn.requests.map(({ withToken }) => withToken),
+    'While signed in, queryItems() did not send exactly one request with a token the check can see: has the SDK ' +
+      'moved it out of the URL and the body? Then update watchPortalQuery (e2e/portal.ts).',
+  ).toEqual([true]);
+  const userItemsSignedIn = await fetchUserItems(page);
+  expect(userItemsSignedIn.report, 'user.fetchItems() failed while signed in.').toHaveProperty('total');
+
+  const revoked: Promise<RevokeAnswer | null> = nextRevokeAnswer(page).catch(() => null);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expectStatus(page, 'signedOut');
+  const answer = await revoked;
+  if (answer?.text.includes(REVOKE_RATE_LIMITED)) {
+    throw new Error(`The portal refused to revoke the tokens. ${REVOKE_RATE_LIMITED_ADVICE}`);
+  }
+  expect(answer?.success, `The portal did not revoke the tokens: ${answer?.text ?? 'no request seen'}.`).toBe(true);
+
+  expect(
+    await isTestAccount(),
+    'After signOut(), the Portal no longer has its user: update the SDK fake (test/arcgis-fake/Portal.ts).',
+  ).toBe(true);
+  const signedOut = await queryPortal(page, query);
+  expect(
+    signedOut.requests.map(({ withToken }) => withToken),
+    'After signOut(), queryItems() did not send exactly one request without a token: update the header of the SDK ' +
+      'fake (test/arcgis-fake/Portal.ts).',
+  ).toEqual([false]);
+  // A portal that refuses anonymous searches has already sent the browser to
+  // its sign-in page, which is what fetchItems() is here to show.
+  const refused = signedOut.wentToSignIn ? signedOut : await fetchUserItems(page);
+  expect(
+    refused.wentToSignIn,
+    'After signOut(), user.fetchItems() did not send the browser to the portal to sign in: update the header of the ' +
+      `SDK fake (test/arcgis-fake/Portal.ts). ${JSON.stringify(refused)}`,
+  ).toBe(true);
 });

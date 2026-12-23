@@ -2,9 +2,11 @@
 // record in the SDK's storage entry, and whether the portal still accepts its
 // refresh token. Only the record's shape, the package's verdict on it and the
 // portal's yes or no leave the browser, never the record or a token: a failed
-// assertion prints the value it checked. It also lets the check call
+// assertion prints the value it checked. For a kept `Portal`, its username, a
+// query's total or its error message leave too. It also lets the check call
 // signOut(), and carries a flag the /logout route sets once it has.
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
+import type Portal from '@arcgis/core/portal/Portal.js';
 import { sharingUrlOf, signOut } from '../../src/actions.js';
 import { holdsSession, STORAGE_KEY } from '../../src/persistence.js';
 import { loadedSdk } from '../../src/sdk.js';
@@ -19,6 +21,8 @@ export interface RecordReport {
   /** Whether `holdsSession` (src/persistence.ts) accepts the record. */
   holdsSession: boolean;
 }
+
+export type PortalQueryReport = { total: number } | { error: string };
 
 export interface HostHooks {
   /** This app's record in `storage`, or `undefined` if there is none. */
@@ -39,6 +43,11 @@ export interface HostHooks {
   portalAcceptsHeldAccessToken(): Promise<boolean>;
   /** Calls signOut(), and returns the message it threw, or `null` if it didn't throw. */
   trySignOut(): string | null;
+  /** Loads a new `Portal` and keeps it in this page, so the check can use it after sign-out. */
+  loadPortal(): Promise<void>;
+  portalUsername(): string | null;
+  queryPortal(query: string): Promise<PortalQueryReport>;
+  fetchUserItems(): Promise<PortalQueryReport>;
   /** Set once the /logout route has called signOut() and it returned. */
   signOutRan: boolean;
 }
@@ -75,6 +84,19 @@ export function hostHooks(portalUrl: string): HostHooks {
   const heldTokens = () => {
     if (!held) throw new Error('No tokens are held: call holdTokens first');
     return held;
+  };
+  let portal: Portal | undefined;
+  const loadedPortal = () => {
+    if (!portal) throw new Error('No Portal is loaded: call loadPortal first');
+    return portal;
+  };
+  const reportOf = async (run: () => Promise<{ total: number }>): Promise<PortalQueryReport> => {
+    try {
+      return { total: (await run()).total };
+    } catch (error) {
+      const { name, message } = error as { name?: string; message?: string };
+      return { error: `${name}: ${message}` };
+    }
   };
   // The portal's REST root, https forced as the SDK does (_getOAuthToken in
   // @arcgis/core identity/IdentityManagerBase.js).
@@ -139,6 +161,21 @@ export function hostHooks(portalUrl: string): HostHooks {
         return error instanceof Error ? error.message : String(error);
       }
     },
+    async loadPortal() {
+      const sdk = loadedSdk();
+      if (!sdk) throw new Error('The provider has not loaded the SDK yet');
+      const created = new sdk.Portal({ url: portalUrl });
+      await created.load();
+      portal = created;
+    },
+    portalUsername: () => loadedPortal().user?.username ?? null,
+    queryPortal: (query) => reportOf(() => loadedPortal().queryItems({ query })),
+    fetchUserItems: () =>
+      reportOf(async () => {
+        const { user } = loadedPortal();
+        if (!user) throw new Error('The kept Portal has no user');
+        return user.fetchItems();
+      }),
     signOutRan: false,
   };
 }
