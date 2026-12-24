@@ -5,7 +5,8 @@
  *
  * It models only the observable SDK behaviour the module relies on:
  * - `getCredential` returns the credential already covering the URL; else,
- *   once signed in to the portal, silently issues one for a federated server;
+ *   once signed in to the portal, silently issues one for a federated server
+ *   (any URL not on another portal with a registered OAuthInfo);
  *   else reuses a stored session; else starts sign-in, and with the redirect
  *   flow the page navigates away, so the promise stays pending until the test
  *   signs the user in. `checkSignInStatus` does the same but never starts
@@ -319,8 +320,18 @@ class FakeIdentityManager {
     this.requestedUrls.push(url);
     const existing = this.findCredential(url);
     if (existing) return Promise.resolve(existing);
+    // From @arcgis/core identity/IdentityManagerBase.js: getCredential hands back
+    // a credential it holds only for the same server (`_findCredential`). Else
+    // `_doSignIn` gets a token from a portal's credential for a server whose
+    // `owningSystemUrl` is that portal. Another portal has none, so it goes
+    // through sign-in. The fake knows a portal by its registered OAuthInfo. Not
+    // modelled: arcgis.com domains that share a sign-in (`_isIdProvider`).
     const portalCredential = this.credentials[0];
-    if (portalCredential) return Promise.resolve(this.addCredential(`${portalCredential.token}+server`, url));
+    const isAnotherPortal = this.oAuthInfos.some(
+      ({ portalUrl }) => url.startsWith(portalUrl) && !portalCredential?.server.startsWith(portalUrl),
+    );
+    if (portalCredential && !isAnotherPortal)
+      return Promise.resolve(this.addCredential(`${portalCredential.token}+server`, url));
     this.writeStoredRecord();
     return this.restoreOrSignIn(url, prompt);
   }

@@ -1,11 +1,12 @@
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
+import type Portal from '@arcgis/core/portal/Portal.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_PORTAL_URL, refreshToken, restoreSession, setActivePortal, sharingUrlOf, signOut } from './actions.js';
-import { type ArcGISIdentitySession, SessionContext, TokenContext } from './context.js';
+import { type ArcGISIdentitySession, PortalContext, SessionContext, TokenContext } from './context.js';
 import { isTabOnly, persistSession } from './persistence.js';
 import { loadSdk } from './sdk.js';
 import { createTokenStore } from './tokenStore.js';
-import type { ArcGISIdentityFallbackState, ArcGISIdentityProviderProps } from './types.js';
+import type { ArcGISIdentityProviderProps, ArcGISIdentityStatus } from './types.js';
 
 // The IdentityManager is a page-wide singleton: two providers would fight over it.
 let mountedProviders = 0;
@@ -25,14 +26,20 @@ function useSingleProviderWarning() {
   }, []);
 }
 
+/** The `Portal` is part of `authenticated`, so leaving that status drops it. */
+type SessionState =
+  | { status: 'authenticated'; portal: Portal; error?: undefined }
+  | { status: Exclude<ArcGISIdentityStatus, 'authenticated'>; portal?: undefined; error?: Error };
+
 function toError(cause: unknown): Error {
   return cause instanceof Error ? cause : new Error(String(cause));
 }
 
 /**
- * Signs the user in to an ArcGIS portal, runs the host's `authorize` policy,
- * and renders `children` only once both pass (`fallback` until then). Mount
- * one per app: the ArcGIS IdentityManager is page-wide.
+ * Signs the user in to an ArcGIS portal, loads its `Portal` (see
+ * `useArcgisPortal()`), runs the host's `authorize` policy, and renders
+ * `children` only once all of that succeeds (`fallback` until then). Mount one
+ * per app: the ArcGIS IdentityManager is page-wide.
  *
  * Props are expected to stay stable. If they change after mount:
  * - `appId` or `portalUrl`: sign-in restarts with the new value, then
@@ -40,7 +47,8 @@ function toError(cause: unknown): Error {
  *   already holds for the portal, so an `appId` change on the same portal
  *   keeps the current credential and token. The status stays where it was
  *   until `authorize` starts (`authorizing`), so without a policy `children`
- *   stay mounted throughout.
+ *   stay mounted throughout. While `children` stay mounted, they keep the old
+ *   token and `Portal` until the new `Portal` has loaded.
  * - `oauthOptions` and `authorize`: kept for the next sign-in; the current
  *   session is not re-checked.
  *
@@ -72,7 +80,7 @@ export function ArcGISIdentityProvider({
     );
   }
   useSingleProviderWarning();
-  const [{ status, error }, setSession] = useState<ArcGISIdentityFallbackState>({ status: 'connecting' });
+  const [{ status, error, portal }, setSession] = useState<SessionState>({ status: 'connecting' });
   // Token changes go to this store, never to React state: a refresh re-renders nothing.
   const [tokenStore] = useState(createTokenStore);
   const sharingUrl = sharingUrlOf(portalUrl);
@@ -114,7 +122,7 @@ export function ArcGISIdentityProvider({
 
     // ADR-0002: the gate is ours, the policy is the host's. It runs once per
     // authentication; token refreshes only update the token store.
-    const authorizeSession = async (token: string) => {
+    const authorizeSession = async (token: string, portal: Portal) => {
       const policy = authorizeRef.current;
       if (policy) {
         setSession({ status: 'authorizing' });
@@ -125,7 +133,7 @@ export function ArcGISIdentityProvider({
           return;
         }
       }
-      setSession({ status: 'authenticated' });
+      setSession({ status: 'authenticated', portal });
       // Owed while the session is tab-only (see isTabOnly).
       const oAuthInfo = oAuthInfoRef.current;
       setPersistencePromptPending(oAuthInfo !== null && isTabOnly(oAuthInfo));
@@ -163,22 +171,27 @@ export function ArcGISIdentityProvider({
       // identity/IdentityManagerBase.js). The SDK holds the credential
       // meanwhile, so a signOut() can end it in that moment: the `.then` below
       // sees its token is gone.
-      if (!credential.token) return credential;
+      if (!credential.token) return { credential, sdk };
       // A stored session's token may have expired: refresh it before the gate
       // sees it. If that fails, carry on; the SDK keeps refreshing on its own.
       await credential.refreshToken()?.catch(() => {});
-      return credential;
+      return { credential, sdk };
     };
 
     signInToPortal()
-      .then((credential) => {
-        if (!credential || !live) return;
+      .then(async (signedIn) => {
+        if (!signedIn || !live) return;
+        const { credential, sdk } = signedIn;
+        // Readers get the token only once the Portal has loaded: after a
+        // `portalUrl` change, `children` can still be mounted with the old
+        // Portal, and must not send it the new portal's token.
+        let portalLoaded = false;
         handles.push(
           // `token-change` carries no payload: read the token off the credential.
           credential.on('token-change', () => {
             if (!live) return;
-            if (credential.token) tokenStore.set(credential.token);
-            else endSession();
+            if (!credential.token) endSession();
+            else if (portalLoaded) tokenStore.set(credential.token);
           }),
           credential.on('destroy', endSession),
         );
@@ -189,8 +202,14 @@ export function ArcGISIdentityProvider({
           endSession();
           return;
         }
+        const portal = new sdk.Portal({ url: portalUrl });
+        await portal.load();
+        // Covers the token too: the listeners above end the session, clearing
+        // `live`, if the credential loses its token during the load.
+        if (!live) return;
+        portalLoaded = true;
         tokenStore.set(credential.token);
-        return authorizeSession(credential.token);
+        await authorizeSession(credential.token, portal);
       })
       .catch((cause: unknown) => {
         if (live) setSession({ status: 'error', error: toError(cause) });
@@ -242,7 +261,11 @@ export function ArcGISIdentityProvider({
   return (
     <TokenContext.Provider value={tokenStore}>
       <SessionContext.Provider value={session}>
-        {status === 'authenticated' ? children : fallback?.(error ? { status, error } : { status })}
+        {status === 'authenticated' ? (
+          <PortalContext.Provider value={portal}>{children}</PortalContext.Provider>
+        ) : (
+          fallback?.(error ? { status, error } : { status })
+        )}
       </SessionContext.Provider>
     </TokenContext.Provider>
   );

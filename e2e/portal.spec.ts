@@ -25,6 +25,10 @@
 // without opening the portal's sign-in page again, and that a /logout route
 // opened while signed out stays in the app.
 //
+// The persist() scenario also checks that useArcgisPortal()'s user is the test
+// account, after an interactive sign-in and after a restored session (#53). It
+// is checked there because that scenario does both, so it adds no revoke request.
+//
 // The `Portal` scenario (#52) checks that a loaded `Portal` has the signed-in
 // user, keeps it after sign-out, and then queries without a token.
 //
@@ -123,6 +127,16 @@ async function expectRestoredOnReload(page: Page, whyNot: string): Promise<void>
     throw error;
   }
   expect(trips(), whyNot).toBe(0);
+}
+
+/** Expects the user of `useArcgisPortal()`'s `Portal` to be the test account, after `signIn` (#53). */
+async function expectPortalUser(page: Page, signIn: string): Promise<void> {
+  const username = await page.getByTestId('portal-user').textContent();
+  expect(
+    username?.toLowerCase(),
+    `After ${signIn}, the user of useArcgisPortal()'s Portal is not the test account: check where ` +
+      'src/ArcGISIdentityProvider.tsx creates and loads the Portal.',
+  ).toBe(env.username.toLowerCase());
 }
 
 test('signs in from no stored session and lands on `authenticated`', async ({ page }) => {
@@ -253,6 +267,7 @@ test('the SDK restores a stored record that holdsSession accepts, and not one in
 test('persist(), reload, and still signed in without going back through the portal', async ({ page }) => {
   await signIn(page);
   await expectStatus(page, 'authenticated');
+  await expectPortalUser(page, 'an interactive sign-in');
   await page.getByRole('button', { name: 'Stay signed in' }).click();
   await expect(
     persistencePrompt(page),
@@ -272,6 +287,7 @@ test('persist(), reload, and still signed in without going back through the port
     'The reload went back to the portal: the SDK did not restore the session from localStorage, as the SDK fake ' +
       'does (getCredential).',
   );
+  await expectPortalUser(page, 'restoring the stored session');
   await expect(
     persistencePrompt(page),
     'The persistence prompt came back for a persisted session: check isTabOnly in src/persistence.ts.',
