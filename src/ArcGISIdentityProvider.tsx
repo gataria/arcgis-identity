@@ -1,6 +1,7 @@
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
 import type Portal from '@arcgis/core/portal/Portal.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { DEFAULT_PORTAL_URL, refreshToken, restoreSession, setActivePortal, sharingUrlOf, signOut } from './actions.js';
 import { type ArcGISIdentitySession, PortalContext, SessionContext, TokenContext } from './context.js';
 import { isTabOnly, persistSession } from './persistence.js';
@@ -124,19 +125,25 @@ export function ArcGISIdentityProvider({
     // authentication; token refreshes only update the token store.
     const authorizeSession = async (token: string, portal: Portal) => {
       const policy = authorizeRef.current;
-      if (policy) {
-        setSession({ status: 'authorizing' });
-        const allowed = await policy(token);
-        if (!live) return;
-        if (!allowed) {
-          setSession({ status: 'unauthorized' });
-          return;
-        }
-      }
-      setSession({ status: 'authenticated', portal });
-      // Owed while the session is tab-only (see isTabOnly).
-      const oAuthInfo = oAuthInfoRef.current;
-      setPersistencePromptPending(oAuthInfo !== null && isTabOnly(oAuthInfo));
+      const renderChildren = () => {
+        setSession({ status: 'authenticated', portal });
+        // Owed while the session is tab-only (see isTabOnly).
+        const oAuthInfo = oAuthInfoRef.current;
+        setPersistencePromptPending(oAuthInfo !== null && isTabOnly(oAuthInfo));
+      };
+      // One commit for both. Otherwise React 18 renders the token first, so
+      // after a `portalUrl` change, `children` still mounted with the old
+      // Portal would render once with the new portal's token.
+      flushSync(() => {
+        tokenStore.set(token);
+        if (policy) setSession({ status: 'authorizing' });
+        else renderChildren();
+      });
+      if (!policy || !live) return;
+      const allowed = await policy(token);
+      if (!live) return;
+      if (allowed) renderChildren();
+      else setSession({ status: 'unauthorized' });
     };
 
     const signInToPortal = async () => {
@@ -208,7 +215,6 @@ export function ArcGISIdentityProvider({
         // `live`, if the credential loses its token during the load.
         if (!live) return;
         portalLoaded = true;
-        tokenStore.set(credential.token);
         await authorizeSession(credential.token, portal);
       })
       .catch((cause: unknown) => {

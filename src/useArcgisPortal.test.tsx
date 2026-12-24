@@ -165,27 +165,33 @@ describe('useArcgisPortal (#53)', () => {
     expect(portals.at(-1)?.url).toBe('https://gis.example.org/portal');
   });
 
-  it("after a portalUrl change, children never see the new portal's token with the old Portal", async () => {
-    const seen = new Set<string>();
-    function Pair() {
-      seen.add(`${useArcgisTokenValue()} ${useArcgisPortal().url}`);
-      return null;
-    }
-    arcgis.hasStoredSession('token-1');
-    const { rerender } = render(app({ children: <Pair /> }));
-    await arcgis.settle();
+  it.each([
+    ['without a policy', undefined],
+    ['with a policy', async () => true],
+  ])(
+    "after a portalUrl change %s, children never see the new portal's token with the old Portal",
+    async (_, authorize) => {
+      const seen = new Set<string>();
+      function Pair() {
+        seen.add(`${useArcgisTokenValue()} ${useArcgisPortal().url}`);
+        return null;
+      }
+      arcgis.hasStoredSession('token-1');
+      const { rerender } = render(app({ authorize, children: <Pair /> }));
+      await arcgis.settle();
 
-    rerender(app({ children: <Pair />, portalUrl: 'https://gis.example.org/portal' }));
-    await arcgis.settle();
-    arcgis.holdPortalRequests();
-    await arcgis.completeSignIn('token-2');
-    await arcgis.refreshTokenTo('token-3'); // while the new Portal loads
-    expect([...seen]).toEqual(['token-1 https://www.arcgis.com']);
+      rerender(app({ authorize, children: <Pair />, portalUrl: 'https://gis.example.org/portal' }));
+      await arcgis.settle();
+      arcgis.holdPortalRequests();
+      await arcgis.completeSignIn('token-2');
+      await arcgis.refreshTokenTo('token-3'); // while the new Portal loads
+      expect([...seen]).toEqual(['token-1 https://www.arcgis.com']);
 
-    await arcgis.answerPortalRequest(); // the Portal's load
+      await arcgis.answerPortalRequest(); // the Portal's load
 
-    expect([...seen]).toEqual(['token-1 https://www.arcgis.com', 'token-3 https://gis.example.org/portal']);
-  });
+      expect([...seen]).toEqual(['token-1 https://www.arcgis.com', 'token-3 https://gis.example.org/portal']);
+    },
+  );
 
   it('throws in the fallback, saying to use it in children', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
