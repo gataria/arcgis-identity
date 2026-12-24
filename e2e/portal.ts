@@ -1,6 +1,6 @@
 import { type APIResponse, expect, type Locator, type Page, type Response, type Route, test } from '@playwright/test';
 import { env } from './env.js';
-import type { RecordReport, StorageName } from './host/inspect.js';
+import type { PortalQueryReport, RecordReport, StorageName } from './host/inspect.js';
 
 /** The origin of the host app the running test's project opens: its `baseURL`. */
 function hostOrigin(): string {
@@ -174,6 +174,72 @@ export function trySignOut(page: Page): Promise<string | null> {
   return page.evaluate(() => window.__host.trySignOut());
 }
 
+export function loadPortal(page: Page): Promise<void> {
+  return page.evaluate(() => window.__host.loadPortal());
+}
+
+export function portalUsername(page: Page): Promise<string | null> {
+  return page.evaluate(() => window.__host.portalUsername());
+}
+
+export interface PortalQueryRun {
+  requests: { withToken: boolean; answer: string }[];
+  report: PortalQueryReport | null;
+  wentToSignIn: boolean;
+}
+
+/**
+ * Runs `queryItems` on the kept `Portal`. Reports whether each request carried
+ * a token, how the portal answered, and whether the browser went to the
+ * sign-in page.
+ */
+export function queryPortal(page: Page, query: string): Promise<PortalQueryRun> {
+  return watchPortalQuery(page, /\/sharing\/rest\/search\/?$/, () =>
+    page.evaluate((query) => window.__host.queryPortal(query), query),
+  );
+}
+
+/** Like `queryPortal`, for `fetchItems` on the kept `Portal`'s `user`. */
+export function fetchUserItems(page: Page): Promise<PortalQueryRun> {
+  return watchPortalQuery(page, /\/sharing\/rest\/content\/users\//, () =>
+    page.evaluate(() => window.__host.fetchUserItems()),
+  );
+}
+
+async function watchPortalQuery(
+  page: Page,
+  path: RegExp,
+  run: () => Promise<PortalQueryReport>,
+): Promise<PortalQueryRun> {
+  const trips = countPortalTrips(page);
+  const requests: Promise<PortalQueryRun['requests'][number]>[] = [];
+  const onResponse = (response: Response) => {
+    const url = new URL(response.url());
+    if (!path.test(url.pathname)) return;
+    const body = new URLSearchParams(response.request().postData() ?? '');
+    const withToken = url.searchParams.has('token') || body.has('token');
+    requests.push(
+      response
+        .json()
+        .catch(() => null)
+        .then((json: { error?: { code?: unknown } } | null) => ({
+          withToken,
+          answer: `HTTP ${response.status()}${json?.error ? `, error ${json.error.code}` : ''}`,
+        })),
+    );
+  };
+  page.on('response', onResponse);
+  const report = await Promise.race([
+    // Rejects if the browser leaves for the sign-in page.
+    run().catch(() => null),
+    // The 30 s limit is a guess, for a query that never settles. If a slow
+    // portal hits it, the report is `null` with no trip to sign in: raise it.
+    page.waitForTimeout(30_000).then(() => null),
+  ]);
+  page.off('response', onResponse);
+  return { requests: await Promise.all(requests), report, wentToSignIn: trips() > 0 };
+}
+
 export interface HeldRequest {
   /** Whether the page has sent the request, which is now held. */
   sent(): boolean;
@@ -321,9 +387,9 @@ export async function signOutIfSignedIn(page: Page): Promise<void> {
  * bundler made it: by the class names the SDK's identity modules register
  * (`@subclass` in @arcgis/core identity/IdentityManager.js and
  * identity/OAuthInfo.js), which survive minification. File names won't do:
- * Turbopack names chunks by a hash alone. config.js, the third module
- * `loadSdk` imports, isn't looked for: blocking these two already makes the
- * import fail. If none match, check whether the SDK renamed these classes.
+ * Turbopack names chunks by a hash alone. config.js and Portal.js,
+ * which `loadSdk` also imports, aren't looked for: blocking these two already
+ * makes the import fail. If none match, check whether the SDK renamed these classes.
  */
 const SDK_CLASS_NAMES = ['esri.identity.IdentityManager', 'esri.identity.OAuthInfo'];
 

@@ -42,6 +42,7 @@ const SDK_MODULES = [
   '@arcgis/core/identity/IdentityManager.js',
   '@arcgis/core/identity/OAuthInfo.js',
   '@arcgis/core/config.js',
+  '@arcgis/core/portal/Portal.js',
 ] as const;
 
 export const arcgis = {
@@ -100,6 +101,11 @@ export const arcgis = {
     identityManager.refreshFailure = error;
   },
 
+  /** The next `Portal` load fails, such as when the portal can't be reached. */
+  failNextPortalLoad(error: Error) {
+    identityManager.portalLoadFailure = error;
+  },
+
   /**
    * The user completes the interactive sign-in the module started, optionally
    * ticking the portal's own "Keep me signed in" box.
@@ -116,7 +122,8 @@ export const arcgis = {
 
   /**
    * From now on, requests the SDK makes to the portal while restoring a
-   * session wait until `answerPortalRequest()` answers them, one at a time.
+   * session or loading a `Portal` wait until `answerPortalRequest()` answers
+   * them, one at a time.
    * Lets a test act between them (see `restoreOrSignIn` in the fake).
    */
   holdPortalRequests() {

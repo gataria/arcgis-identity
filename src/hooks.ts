@@ -1,5 +1,12 @@
-import { useSyncExternalStore } from 'react';
-import { type ArcGISIdentitySession, SessionContext, TokenContext, useRequiredContext } from './context.js';
+import type Portal from '@arcgis/core/portal/Portal.js';
+import { useContext, useSyncExternalStore } from 'react';
+import {
+  type ArcGISIdentitySession,
+  PortalContext,
+  SessionContext,
+  TokenContext,
+  useRequiredContext,
+} from './context.js';
 import type { ArcGISTokenRef } from './tokenStore.js';
 
 /**
@@ -11,7 +18,7 @@ import type { ArcGISTokenRef } from './tokenStore.js';
  * - `status`: where the session is (`connecting`, `authorizing`, `authenticated`,
  *   `unauthorized`, `signedOut`, `signInRequired` or `error`). `children` render
  *   only in `authenticated`.
- * - `error`: what sign-in or `authorize` threw, set only in `error`.
+ * - `error`: what sign-in, loading the `Portal` or `authorize` threw, set only in `error`.
  * - `signOut()`: signs the user out of this app, on every portal, and drops any
  *   persisted session. Call it from `children`. Before the SDK has restored the
  *   stored session (e.g. while `connecting`), it throws (see `signOut()`).
@@ -109,4 +116,44 @@ export function useArcgisToken(): ArcGISTokenRef {
 export function useArcgisTokenValue(): string | null {
   const store = useRequiredContext(TokenContext, 'useArcgisTokenValue');
   return useSyncExternalStore(store.subscribe, store.get, store.get);
+}
+
+/**
+ * The ArcGIS `Portal` for the provider's `portalUrl`, already loaded, with the
+ * signed-in user in `user`. Use it to show who is signed in, or to query the
+ * portal's items, without each component loading a `Portal` of its own.
+ *
+ * The provider loads a new `Portal` each time the user signs in (not
+ * `Portal.getDefault()`), before `authorize` runs. Token refreshes keep the
+ * same one, and don't re-render the caller. `user` holds what the portal
+ * reported at sign-in: a later profile change shows at the next sign-in.
+ *
+ * Don't use the `Portal` after sign-out. One you kept still reports the old
+ * `user`, but its queries go out without a token. If the portal refuses one,
+ * the SDK can send the user to the portal's sign-in page. So cancel work that
+ * uses it in your effect cleanup, e.g. by passing an `AbortController`'s
+ * `signal` to `queryItems()`.
+ *
+ * `user.thumbnailUrl` has the access token in it: don't log, store or share it.
+ *
+ * @throws If called in the provider's `fallback`, where no `Portal` is
+ * available, or outside `<ArcGISIdentityProvider>`.
+ *
+ * @example
+ * function Avatar() {
+ *   const { user } = useArcgisPortal();
+ *   if (!user) return null; // for TypeScript: the SDK types `user` as nullable
+ *   return <img src={user.thumbnailUrl ?? '/default-avatar.png'} alt={user.fullName ?? ''} />;
+ * }
+ */
+export function useArcgisPortal(): Portal {
+  useRequiredContext(SessionContext, 'useArcgisPortal');
+  const portal = useContext(PortalContext);
+  if (!portal) {
+    throw new Error(
+      "useArcgisPortal() must be used in <ArcGISIdentityProvider>'s `children`, not in its `fallback`: there is no " +
+        'loaded Portal until the session is `authenticated`.',
+    );
+  }
+  return portal;
 }

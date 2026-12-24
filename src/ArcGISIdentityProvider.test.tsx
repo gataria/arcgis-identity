@@ -187,8 +187,6 @@ describe('ArcGISIdentityProvider', () => {
     expect(screen.getByTestId('fallback').textContent).toBe('signedOut');
   });
 
-  // `appId` rather than `portalUrl`: once a portal credential exists, the fake
-  // treats a second portal URL as a federated server and issues it a token silently.
   it('restarts sign-in with the new appId, and re-runs the gate, when appId changes after mount', async () => {
     arcgis.hasStoredSession('token-1');
     const authorize = vi.fn(async () => true);

@@ -44,6 +44,7 @@ it("signOut() while getCredential exchanges the stored session's refresh token t
 
   expect(() => signOut()).toThrow(SIGN_OUT_BEFORE_RESTORE);
   await arcgis.answerPortalRequest(); // the refresh-token exchange
+  await arcgis.answerPortalRequest(); // the Portal's load
 
   expectSessionKept();
 });

@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 
 /**
  * Where the session is.
- * - `connecting`: acquiring a credential; no token yet.
+ * - `connecting`: acquiring a credential, then loading the `Portal` that
+ *   `useArcgisPortal()` returns.
  * - `authorizing`: authenticated, running the host's `authorize` policy.
  * - `authenticated`: authentication (and authorization, if any) passed; `children` render.
  * - `unauthorized`: the host's `authorize` policy resolved `false`.
@@ -11,13 +12,14 @@ import type { ReactNode } from 'react';
  * - `signInRequired`: only with `signInPrompt="onRequest"`. No session is
  *   stored, and the provider waits for `signIn()` before it opens the portal's
  *   sign-in page.
- * - `error`: credential acquisition or `authorize` failed, or the SDK failed
- *   to load (e.g. on a bad network). Offer `refresh()` (e.g. a "Try again"
- *   button): it loads the SDK again if it failed, and signs in again. If
- *   `authorize` failed (it threw, or its promise rejected), the user had
- *   already signed in, so `signOut()` works here as usual. Otherwise
- *   `signOut()` throws while the SDK hasn't loaded or a stored session isn't
- *   restored, so offer `refresh()` first (see `signOut()`).
+ * - `error`: credential acquisition, loading the `Portal` or `authorize`
+ *   failed, or the SDK failed to load (e.g. on a bad network). Offer
+ *   `refresh()` (e.g. a "Try again" button): it loads the SDK again if it
+ *   failed, and signs in again. If the `Portal` failed to load, or `authorize`
+ *   failed (it threw, or its promise rejected), the user had already signed
+ *   in, so `signOut()` works here as usual. Otherwise `signOut()` throws while
+ *   the SDK hasn't loaded or a stored session isn't restored, so offer
+ *   `refresh()` first (see `signOut()`).
  */
 export type ArcGISIdentityStatus =
   | 'connecting'

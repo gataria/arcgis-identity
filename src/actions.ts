@@ -46,16 +46,17 @@ export function setActivePortal(portal: ActivePortal): void {
  * It ends only a session the SDK holds as a credential, as the SDK's own
  * `destroyCredentials()` does (ADR-0005). From the provider's `children`, such
  * as a sign-out button, it always works. Elsewhere:
- * - in `authorizing`, `unauthorized`, and in `error` after `authorize` failed,
- *   it works too: the SDK holds the credential;
+ * - while the `Portal` loads (the end of `connecting`), in `authorizing` and
+ *   `unauthorized`, and in `error` after the `Portal` failed to load or
+ *   `authorize` failed, it works too: the SDK holds the credential;
  * - in `signedOut` and `signInRequired`, it does nothing: no session is stored;
  * - it doesn't cancel an Interactive Sign-in in progress (e.g. in a popup):
  *   with nothing stored yet, it does nothing, and the sign-in goes on;
  * - it throws, and leaves any stored session as it is, until the SDK can end
  *   it. That's before a provider has loaded the SDK (e.g. at a page's top
  *   level, before the provider mounts), and while a stored session isn't
- *   restored yet (`connecting`, or `error` after sign-in failed). On `error`,
- *   offer `refresh()` instead.
+ *   restored yet (earlier in `connecting`, or `error` after sign-in failed).
+ *   On `error`, offer `refresh()` instead.
  *
  * A `/logout` route mounts the provider with `signInPrompt="onRequest"` and no
  * `authorize`, and its `children` call `signOut()` once they mount. The

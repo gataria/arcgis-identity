@@ -1,6 +1,7 @@
 import type esriConfig from '@arcgis/core/config.js';
 import type IdentityManager from '@arcgis/core/identity/IdentityManager.js';
 import type OAuthInfo from '@arcgis/core/identity/OAuthInfo.js';
+import type Portal from '@arcgis/core/portal/Portal.js';
 
 /**
  * The ArcGIS SDK modules the package uses. ADR-0003: the SDK needs browser APIs
@@ -11,6 +12,7 @@ export interface ArcGISSdk {
   identityManager: typeof IdentityManager;
   OAuthInfo: typeof OAuthInfo;
   esriConfig: typeof esriConfig;
+  Portal: typeof Portal;
 }
 
 let loading: Promise<ArcGISSdk> | null = null;
@@ -27,11 +29,13 @@ export function loadSdk(): Promise<ArcGISSdk> {
     import('@arcgis/core/identity/IdentityManager.js'),
     import('@arcgis/core/identity/OAuthInfo.js'),
     import('@arcgis/core/config.js'),
-  ]).then(([identityManager, oAuthInfo, config]) => {
+    import('@arcgis/core/portal/Portal.js'),
+  ]).then(([identityManager, oAuthInfo, config, portal]) => {
     loaded = {
       identityManager: identityManager.default,
       OAuthInfo: oAuthInfo.default,
       esriConfig: config.default,
+      Portal: portal.default,
     };
     return loaded;
   });

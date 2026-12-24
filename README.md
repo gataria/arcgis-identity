@@ -8,6 +8,7 @@ This package also provides the following features beyond the original capabiliti
 
 - Session persistence for ArcGIS _and_ SSO accounts, saved in `localStorage` like the SDK does
 - Access to and management of the ArcGIS session held by the IdentityManager through React hooks
+- A loaded `Portal` with the signed-in user, for components like an avatar or a profile card
 - Optional extra authorization checks beyond sign-in to ArcGIS portal
 - Optional app gating behind a "sign in" prompt
 
@@ -54,7 +55,7 @@ Different fallbacks can also be rendered in place of the provider's `children`; 
 <ArcGISIdentityProvider
    fallback={({ status, error }) => {
       if (status === 'connecting')
-         /* The SDK's busy fetching a credential from storage (if any) or redirecting the user to the portal sign-in page - render a message like "Signing in..." here. */
+         /* The SDK's busy fetching a credential from storage (if any), redirecting the user to the portal sign-in page, or loading the portal's information once they're signed in - render a message like "Signing in..." here. */
          return <ConnectingModal />;
       if (status === 'authorizing')
          /* We're running the function passed in as the `authorize` prop to this component - the user might not care about this distinction, so consider combining the `connecting` and `authorizing` cases together. */
@@ -69,7 +70,7 @@ Different fallbacks can also be rendered in place of the provider's `children`; 
          /* Shown when a user's not signed in yet, and the signInPrompt prop is set to "onRequest". Provide a component that, within it, triggers the signIn() function returned by the useArcgisIdentity hook to proceed with the sign-in process. */
          return <SignInPromptModal />;
       if (status === 'error')
-         /* Shown when we fail to get a valid credential, or the SDK itself fails to load, or the authorize function throws. Provide a component that, within it, triggers the refresh() function returned by the useArcgisIdentity hook to retry the sign-in process (and the SDK import, in case that failed). Optionally, you can also display or log the error here with the "error" property passed into this fallback function. */
+         /* Shown when we fail to get a valid credential, or the SDK itself or the portal's information fails to load, or the authorize function throws. Provide a component that, within it, triggers the refresh() function returned by the useArcgisIdentity hook to retry the sign-in process (and the SDK import, in case that failed). Optionally, you can also display or log the error here with the "error" property passed into this fallback function. */
          return <ErrorModal />;
       /* 'authenticated' is also a valid status, but there isn't a valid fallback for it, since children are rendered when we reach it. */
    }}
@@ -130,14 +131,14 @@ Lastly, for more control over the authentication process performed by this provi
 
 ### Hooks
 
-The provider's children and its fallbacks can make use of the `useArcgisIdentity`, `useArcgisToken`, and `useArcgisTokenValue` hooks to manage the user's session and use their token for authenticated actions.
+The provider's children and its fallbacks can make use of the `useArcgisIdentity`, `useArcgisToken`, and `useArcgisTokenValue` hooks to manage the user's session and use their token for authenticated actions. The `useArcgisPortal` hook works in the provider's children only.
 
 #### useArcgisIdentity
 
 `useArcgisIdentity` returns an object with a number of functions and properties pertaining to the user's session.
 
 - `status`: what state the session is in—`connecting`, `authorizing`, `authenticated`, `unauthorized`, `signedOut`, `signInRequired` or `error`.
-- `error`: what the sign-in process or `authorize` function threw to cause an `error` status.
+- `error`: what the sign-in process, loading the portal's information, or the `authorize` function threw to cause an `error` status.
 - `signOut()`: signs the user out of this app and drops any persisted session. Usable from children. See [the signing out section](#signing-out) for more detail on using this function; it's got some limitations to be aware of.
 - `refresh(resourceUrl?)`: refreshes the token for the portal (or the given `resourceUrl`) and resolves to it. In `signedOut`, `signInRequired`, `error` or `unauthorized` fallback components, it signs in again instead, re-running `authorize`, and resolves to `null`. With `signInPrompt="onRequest"`, that sign-in doesn't open the portal's sign-in page: if no session is stored, it lands in `signInRequired` again.
 - `signIn()`: opens the portal's sign-in page or uses a stored session if there is one. This function only does anything under the `signInRequired`, `signedOut`, and `error` statuses' fallback components.
@@ -179,6 +180,27 @@ function FeatureCount({ layerUrl }: { layerUrl: string }) {
   return <p>{count ?? '…'} features</p>;
 }
 ```
+
+#### useArcgisPortal
+
+`useArcgisPortal()` returns the SDK's [`Portal`](https://developers.arcgis.com/javascript/latest/references/core/portal/Portal/) for your `portalUrl`, already loaded, with the signed-in user in its `user` property. Use it to show who's signed in, or to query the portal's items:
+
+<!-- Keep in sync with the @example of useArcgisPortal() in src/hooks.ts. -->
+
+```tsx
+import { useArcgisPortal } from 'arcgis-identity';
+
+function Avatar() {
+  const { user } = useArcgisPortal();
+  if (!user) return null; // for TypeScript: the SDK types `user` as nullable
+  return <img src={user.thumbnailUrl ?? '/default-avatar.png'} alt={user.fullName ?? ''} />;
+}
+```
+
+- **It only works in the provider's `children`.** In a `fallback` component it throws, since there's no loaded `Portal` there.
+- **It's loaded once per sign-in.** Token refreshes keep the same `Portal`, and a change to the user's profile shows at their next sign-in.
+- **Don't use it after sign-out.** A `Portal` you kept still has the old user, but its queries go out without a token, and if the portal refuses one, the SDK can send the user to the portal's sign-in page. Cancel work that uses it in your effect cleanup, e.g. by passing an `AbortController`'s `signal` to `queryItems()`.
+- **`user.thumbnailUrl` has the access token in it.** Don't log, store or share that URL.
 
 ### Signing out
 
@@ -262,16 +284,17 @@ The unit tests never touch a real portal. The real-portal check does: Playwright
 - that each host app loads the SDK and sends the browser to the portal's sign-in page;
 - that signing in lands on `authenticated`;
 - that the SDK still stores sessions the way Session Persistence expects (#28): where and in what shape it saves a session record, which stored records it restores, and the record "Keep me signed in" leaves behind;
-- that a session kept with `persist()` survives a reload;
+- that a session kept with `persist()` survives a reload, and that `useArcgisPortal()` has the signed-in user both before and after it (#53);
 - that `signOut()` ends a session kept with "Keep me signed in", from a sign-out button and on a `/logout` route, leaving no session in storage, and that while the provider is `connecting` it throws and leaves the session to be restored (#29, #38). After the button, the check also confirms that the portal rejects the old refresh and access tokens;
 - that when the SDK's chunks fail to download, so the provider lands on `error`, `refresh()` loads them again and restores the stored session without a reload (#31, #40);
-- that with `signInPrompt="onRequest"`, the app waits for `signIn()` before it goes to the portal, the page the portal sends the browser back to finishes signing in, and a `/logout` route opened while signed out stays in the app (#16).
+- that with `signInPrompt="onRequest"`, the app waits for `signIn()` before it goes to the portal, the page the portal sends the browser back to finishes signing in, and a `/logout` route opened while signed out stays in the app (#16);
+- that a `Portal` loaded after sign-in has the signed-in user, and what it does after sign-out (#52).
 
 **What the failed-import scenario covers.** Whether a failed SDK download is tried again is up to the bundler and the browser, not the package. The check covers three builds: Vite's, whose production build uses native `import()`, and the Next.js host app's, built with Turbopack and with webpack. The Vite build runs in three browsers: Chromium, Firefox and WebKit, at the versions Playwright installs (Chromium 160, Firefox 162 and WebKit 27.2 in December 2026). Native `import()` retries a failed download only in browsers that ship whatwg/html#10327; older browsers keep the failure until the page reloads. The Next builds run in Chromium alone, to keep revoke requests down. Of the scenarios that sign in, only this one runs more than once, because it is the only one whose outcome depends on how the browser or the bundler loads modules. The other sign-in scenarios run once, in Chromium on the Vite build: each extra run signs the test account in and out again, and the portal limits how often tokens can be revoked (below).
 
 Each scenario that ends signed in to the host app signs the test account out. The expiry-margin scenario can't: it makes a stored record look about to expire, and the refresh token in it stays live on the test account until it really expires. The SDK asks the portal for two weeks, and a portal can set a shorter limit. This only happens because of the test: in real use, the SDK skips a stored record only when its refresh token is already expired or expires within the margin (30 minutes by default), so a token left behind this way expires soon after. The comment on that scenario in `e2e/portal.spec.ts` explains why.
 
-**The portal limits how often tokens can be revoked.** Each sign-out asks the portal to revoke the session's tokens. An ArcGIS Enterprise portal has refused them after too many in a short time ("Too many revoke token attempts", `GWM_0020`). In December 2026 it accepted a run of around 12 requests and refused the last of a run of around 14, both counted from the scenarios. The revokeToken reference documents neither the limit nor its window. So the check runs in two parts: `npm run test:portal` sends around 11 requests, and `npm run test:portal:loaders` sends 4. When the portal refuses one, the check fails with a message that says so, from the scenario or from its clean-up. It isn't a package bug, but a refused clean-up leaves a live refresh token on the test account until it expires. Wait before running the check again, and don't run its two parts back to back.
+**The portal limits how often tokens can be revoked.** Each sign-out asks the portal to revoke the session's tokens. An ArcGIS Enterprise portal has refused them after too many in a short time ("Too many revoke token attempts", `GWM_0020`). In December 2026 it accepted a run of around 12 requests and refused the last of a run of around 14, both counted from the scenarios. The revokeToken reference documents neither the limit nor its window. So the check runs in two parts: `npm run test:portal` sends around 12 requests, and `npm run test:portal:loaders` sends 4. When the portal refuses one, the check fails with a message that says so, from the scenario or from its clean-up. It isn't a package bug, but a refused clean-up leaves a live refresh token on the test account until it expires. Wait before running the check again, and don't run its two parts back to back.
 
 One-time setup:
 

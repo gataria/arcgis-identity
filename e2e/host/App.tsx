@@ -1,11 +1,12 @@
 // A minimal host app for the real-portal check: the package from src/ with the
-// real SDK. It shows the status and whether there is a token, never the token
-// itself, so a failure screenshot can't leak one.
+// real SDK. It shows the status, the signed-in username and whether there is a
+// token, never the token itself, so a failure screenshot can't leak one.
 import type { ReactNode } from 'react';
 import {
   ArcGISIdentityProvider,
   type ArcGISIdentityProviderProps,
   useArcgisIdentity,
+  useArcgisPortal,
   useArcgisTokenValue,
 } from '../../src/index.js';
 
@@ -22,10 +23,12 @@ function Status({ status }: { status: string }) {
 function SignedIn() {
   const { status, persistencePromptPending, persist, signOut } = useArcgisIdentity();
   const token = useArcgisTokenValue();
+  const portal = useArcgisPortal();
   return (
     <main>
       <Status status={status} />
       <p data-testid="has-token">{token ? 'yes' : 'no'}</p>
+      <p data-testid="portal-user">{portal.user?.username ?? 'none'}</p>
       <p data-testid="persistence-prompt">{persistencePromptPending ? 'pending' : 'none'}</p>
       <button type="button" onClick={persist}>
         Stay signed in

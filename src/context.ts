@@ -1,3 +1,4 @@
+import type Portal from '@arcgis/core/portal/Portal.js';
 import { type Context, createContext, useContext } from 'react';
 import type { TokenStore } from './tokenStore.js';
 import type { ArcGISIdentityStatus } from './types.js';
@@ -10,7 +11,7 @@ export interface ArcGISIdentitySession {
    * See {@link ArcGISIdentityStatus} for each value.
    */
   status: ArcGISIdentityStatus;
-  /** Why the session is in `error`: what sign-in or `authorize` threw. Unset in every other status. */
+  /** Why the session is in `error`: what sign-in, loading the `Portal` or `authorize` threw. Unset in every other status. */
   error?: Error;
   /**
    * Signs the user out of this app, on every portal: destroys all IdentityManager
@@ -55,6 +56,9 @@ export const SessionContext = createContext<ArcGISIdentitySession | null>(null);
 
 /** Its value is created once per provider and never changes identity. */
 export const TokenContext = createContext<TokenStore | null>(null);
+
+/** Provided around `children` only, so it is `null` in `fallback`. */
+export const PortalContext = createContext<Portal | null>(null);
 
 export function useRequiredContext<T>(context: Context<T | null>, hook: string): T {
   const value = useContext(context);
